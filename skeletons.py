@@ -394,6 +394,14 @@ _FIXED_RATE_EXCLUSIONS = {
     TYPE_OF_BOND: ["Convertible", "Covered"],
 }
 
+# EUR 3/01: same exclusions, except COVERED / Covered (covered bonds are
+# accepted in EUR; in USD they are not).
+_EUR_EXCLUSIONS = {
+    SECURITY_TYP: "US DOMESTIC",
+    COLLAT_TYP: "CERT OF DEPOSIT",
+    TYPE_OF_BOND: "Convertible",
+}
+
 # Government bonds: same exclusions, except US DOMESTIC (it is normal for a
 # US government bond).
 _GOVT_EXCLUSIONS = {
@@ -424,9 +432,10 @@ SKELETONS = [
         "5/80", "Corp", "USD", _FIXED_RATE_EXCLUSIONS,
         variants=[_VARIABLE_BUT_FIX_CRITERIA],
     ),
-    # EUR 3/01: currency EUR, market 3, instrument 01.
+    # EUR 3/01: currency EUR, market 3, instrument 01. Unlike the USD
+    # skeletons it does accept COVERED.
     _fixed_rate_skeleton(
-        "EUR 3/01", "Corp", "EUR", _FIXED_RATE_EXCLUSIONS,
+        "EUR 3/01", "Corp", "EUR", _EUR_EXCLUSIONS,
         variants=[_VARIABLE_BUT_FIX_CRITERIA],
     ),
     # 8/04: same as 5/80 but for government bonds (Govt instead of Corp) and
