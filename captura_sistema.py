@@ -6,6 +6,7 @@ import time
 import pandas as pd
 from playwright.sync_api import sync_playwright
 
+import interaction
 from bloombot import process_and_send
 from prestaging import process_gimp
 from genie import click_sanction_check
@@ -390,6 +391,8 @@ def run_extraction(page):
     print(f"Evidence folder: {evidence}")
     print()
 
+    interaction.step("extract", "Reading the TUR table")
+
     if not table_visible(page):
         print(
             "The table with 'External Trade ID' was not detected."
@@ -404,12 +407,15 @@ def run_extraction(page):
         parents=True,
         exist_ok=True,
     )
+    interaction.emit("evidence_folder", evidence)
 
     all_records = []
     seen_signatures = set()
     pages_processed = 0
 
     for page_number in range(1, MAX_PAGES + 1):
+        interaction.check_cancel()
+        interaction.step("extract", f"Reading the TUR table: page {page_number}")
         print()
         print("-" * 60)
         print(f"Processing page {page_number}")
@@ -671,6 +677,7 @@ def bloombot_to_impact(
     """
 
     start_time = datetime.now()
+    interaction.step("bloombot", "Sending the codes to BLOOMBOT")
 
     try:
         result = process_and_send(filtered_file)
@@ -687,6 +694,12 @@ def bloombot_to_impact(
 
     if evidence_folder is None:
         evidence_folder = Path(filtered_file).parent
+    interaction.emit("evidence_folder", evidence_folder)
+
+    interaction.step(
+        "prestaging",
+        "Waiting for the BLOOMBOT files and filling the PreStaging File",
+    )
 
     try:
         matrix = process_gimp(
@@ -718,6 +731,8 @@ def bloombot_to_impact(
     sanctions_start = datetime.now()
     pdfs = []
 
+    interaction.step("sanctions", "Running the Sanctions Check in Genie")
+
     try:
         click_sanction_check()
 
@@ -735,6 +750,8 @@ def bloombot_to_impact(
 
     # PDF review: only securities with PASS can be created. If there is no
     # PDF or it cannot be read, none is created.
+    interaction.step("review", "Reviewing the Sanctions Check PDF")
+
     try:
         verify_securities(pdfs, matrix, securities, evidence_folder)
 
@@ -764,10 +781,15 @@ def prepare_table(page):
     """Ask to leave Chrome on the first page of the table and check it.
     Returns True if it is possible to start."""
 
-    print()
-    print("Leave Chrome on the first page of the table.")
-    print("When it is ready, come back here and press Enter.")
-    input()
+    answer = interaction.ask_choice(
+        "Leave Chrome on the first page of the table. "
+        "When it is ready, continue.",
+        [("go", "Continue", ""), ("cancel", "Cancel", "c")],
+    )
+
+    if answer != "go":
+        print("The process was not started.")
+        return False
 
     while not table_visible(page):
         print()
@@ -776,11 +798,13 @@ def prepare_table(page):
             "controlled by Playwright."
         )
 
-        check_again = input(
-            "Do you want to check it again? (y/n): "
-        ).strip().lower()
+        answer = interaction.ask_choice(
+            "The table was not detected in Chrome. Go to the first page of "
+            "the table and check again.",
+            [("again", "Check again", "y"), ("cancel", "Cancel", "n")],
+        )
 
-        if check_again != "y":
+        if answer != "again":
             print("The process was not started.")
             return False
 
@@ -790,11 +814,10 @@ def prepare_table(page):
 def ask_auto_save():
     """True if IMPACT should save each security without a manual review."""
 
-    answer = input(
-        "Save each security in IMPACT automatically? (y/N): "
-    ).strip().lower()
-
-    return answer == "y"
+    return interaction.confirm(
+        "Save each security in IMPACT automatically?",
+        default=False,
+    )
 
 
 def full_process(page, auto_save=False):
@@ -833,6 +856,7 @@ def from_bloombot(page):
 
     print()
     print(f"New folder: {folder}")
+    interaction.emit("evidence_folder", folder)
 
     bloombot_to_impact(
         copy_path,
@@ -893,28 +917,37 @@ def show_menu():
 # MAIN PROGRAM
 # ============================================================
 
+def launch_browser(playwright):
+    """Open Chrome with the saved session and go to the system.
+    Returns (context, page)."""
+
+    context = playwright.chromium.launch_persistent_context(
+        user_data_dir=str(PROFILE),
+        channel="chrome",
+        headless=False,
+        timeout=30000,
+    )
+
+    page = (
+        context.pages[0]
+        if context.pages
+        else context.new_page()
+    )
+
+    page.goto(
+        SYSTEM_URL,
+        wait_until="commit",
+        timeout=60000,
+    )
+
+    return context, page
+
+
 def main():
     with sync_playwright() as p:
         print("Opening Chrome and the system...", flush=True)
 
-        context = p.chromium.launch_persistent_context(
-            user_data_dir=str(PROFILE),
-            channel="chrome",
-            headless=False,
-            timeout=30000,
-        )
-
-        page = (
-            context.pages[0]
-            if context.pages
-            else context.new_page()
-        )
-
-        page.goto(
-            SYSTEM_URL,
-            wait_until="commit",
-            timeout=60000,
-        )
+        context, page = launch_browser(p)
 
         print()
         print("1. Enter your credentials manually in Chrome.")

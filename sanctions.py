@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import interaction
 from prestaging import move_files
 
 SANCTIONS_FOLDER = Path(r"C:\IM Genie Bot\Sanctions Check")
@@ -52,6 +53,7 @@ def wait_for_pdfs(since, base=SANCTIONS_FOLDER, timeout_s=900, pause_s=3):
     previous_sizes = None
 
     while time.time() - start_time < timeout_s:
+        interaction.check_cancel()
         folder = find_folder(since, base)
 
         if folder is not None:

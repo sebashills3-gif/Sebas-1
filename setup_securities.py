@@ -12,6 +12,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+import interaction
 from prestaging import read_xls_matrix
 from sanctions_pdf import verify_securities
 from skeletons import build_securities, process_matrix
@@ -37,32 +38,10 @@ def latest_evidence_folder(base=None):
 
 
 def choose_file(title_text, initial_folder=None):
-    """Open the Windows file picker. If it is not available, ask for the
-    path on the console. Returns a Path, or None if cancelled."""
+    """Let the user pick a file (file picker of the interface in use).
+    Returns a Path, or None if cancelled."""
     initial = Path(initial_folder or latest_evidence_folder())
-    file_types = [("Excel", "*.xlsx *.xls"), ("All files", "*.*")]
-
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        file_path = filedialog.askopenfilename(
-            title=title_text,
-            initialdir=str(initial),
-            filetypes=file_types,
-            parent=root,
-        )
-        root.destroy()
-
-    except Exception:
-        file_path = input(
-            f"{title_text}\nType the file path: "
-        ).strip().strip('"')
-
-    return Path(file_path) if file_path else None
+    return interaction.choose_file(title_text, initial)
 
 
 # ============================================================
@@ -146,11 +125,15 @@ def prepare_setup(file_path):
         + (files["pdfs"][0].name if files["pdfs"] else "(none)")
     )
     print(f"Every security is assumed to belong to {ASSUMED_ENTITY}.")
+    interaction.emit("evidence_folder", folder)
 
+    interaction.step("prestaging", "Reading the BLOOMBOT XLS")
     matrix = read_xls_matrix(files["xls"])
     entities = [{ASSUMED_ENTITY} for _ in build_securities(matrix)]
 
     securities = process_matrix(matrix, folder, entities)
+
+    interaction.step("review", "Reviewing the Sanctions Check PDF")
     verify_securities(files["pdfs"], matrix, securities, folder)
 
     return securities, folder

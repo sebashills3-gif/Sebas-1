@@ -13,6 +13,8 @@ import re
 import time
 from pathlib import Path
 
+import interaction
+
 EXE_NAME = "genie_bot_im_x64.exe"
 
 # In the app the button is called "Perfrom Sanctions Check" (with the typo),
@@ -146,6 +148,7 @@ def click_sanction_check(timeout_s=30, pause_s=2):
     start_time = time.time()
 
     while True:
+        interaction.check_cancel()
         windows_found = _genie_windows()
         button, window = _find_button(windows_found)
 

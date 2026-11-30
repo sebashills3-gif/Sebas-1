@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import interaction
+
 DUMP_FOLDER = Path(r"C:\Users\45502358\Desktop\DUMP")
 
 # XLS row (1 = first) where each identifier is. Column A holds the
@@ -94,6 +96,7 @@ def wait_for_files(quantity, since, dump_folder=DUMP_FOLDER,
     previous_sizes = None
 
     while time.time() - start_time < timeout_s:
+        interaction.check_cancel()
         files = find_files(quantity, since, dump_folder)
 
         if ".xls" in files:

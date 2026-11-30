@@ -14,6 +14,8 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime
 
+import interaction
+
 PROGRAM = ("NSEX", "HBSI", "")
 # Only the securities of these entities are CREATED; the others go through
 # the whole previous flow but are not created.
@@ -428,6 +430,7 @@ def advance(page, origin, destination, errors, data, anchor_field=None):
     repetitions = {}
 
     for _ in range(MAX_ENTERS_PER_SCREEN):
+        interaction.check_cancel()
         enter(page, anchor_field)
         screen = current_screen(page)
 
@@ -569,6 +572,10 @@ def process_securities_in_impact(page, securities, auto_save=False):
             results.append((NOT_TAKEN, label, "process interrupted"))
             continue
 
+        interaction.check_cancel()
+        interaction.step(
+            "impact", f"Creating security {i} of {len(pending)}: {label}"
+        )
         print()
         print("=" * 60)
         print(f"IMPACT: security {i} of {len(pending)} - {label} "
@@ -600,16 +607,21 @@ def process_securities_in_impact(page, securities, auto_save=False):
 
         print()
         print("Security ready on NSEX05. Review it and save it by hand in IMPACT.")
-        answer = input(
-            "Enter = I saved it | n = I did not save it (skip) | "
-            "q = quit: "
-        ).strip().lower()
+        answer = interaction.ask_choice(
+            f"{label} [{sec.skeleton}] is ready on NSEX05. "
+            "Review it and save it by hand in IMPACT.",
+            [
+                ("saved", "I saved it", ""),
+                ("skip", "I did not save it (skip)", "n"),
+                ("stop", "Stop", "q"),
+            ],
+        )
 
         on_selection = False
-        if answer == "q":
+        if answer == "stop":
             results.append((NOT_TAKEN, label, "interrupted by you"))
             stop = True
-        elif answer == "n":
+        elif answer == "skip":
             results.append((PREPARED, label, ""))
         else:
             results.append((CONFIRMED_SAVED, label, ""))
@@ -627,4 +639,5 @@ def process_securities_in_impact(page, securities, auto_save=False):
         for _, label, detail in group:
             print(f"  - {label}" + (f"  ({detail})" if detail else ""))
 
+    interaction.emit("impact_results", results)
     return results
