@@ -45,6 +45,16 @@ PAUSE_AFTER_ENTER_S = 1.5
 MAX_ENTERS_PER_SCREEN = 12
 MAX_RETRIES_PER_ERROR = 2
 
+# After an Enter, how long to wait for the next screen to be recognized
+# before deciding anything (Enter is never pressed blindly on a screen that
+# has not been identified: on NSEX01 an Enter with nothing selected only
+# produces "SKELETON RECORD NOT FOUND", and on NSEX05 it saves).
+SETTLE_TIMEOUT_S = 10
+SAVE_TIMEOUT_S = 25
+
+# NSEX06 (after saving) shows the security name and this message.
+REQUEST_COMPLETED = "REQUEST COMPLETED"
+
 # Field that identifies each screen.
 SCREEN_FINGERPRINTS = (
     ("NSEX05", "ici_trailerCode"),
@@ -301,14 +311,48 @@ def read_text(page):
 
 
 def current_screen(page):
-    """NSEX02, NSEX03, NSEX05, SELECTION; NSEX04 and NSEX06 only if their
-    name appears in the text; None if not recognized."""
+    """NSEX02, NSEX03, NSEX05, SELECTION (by their fields), NSEX06 (by its
+    "Request Completed" message) and NSEX04 only if its name appears in the
+    text; None if not recognized."""
     for name, input_field in SCREEN_FINGERPRINTS:
         if _find_field(page, input_field) is not None:
             return name
 
-    matched = re.search(r"NSEX0[1-6]", read_text(page).upper())
+    text = read_text(page).upper()
+    if REQUEST_COMPLETED in text:
+        return "NSEX06"
+
+    matched = re.search(r"NSEX0[1-6]", text)
     return matched.group(0) if matched else None
+
+
+def _wait_until_settled(page, timeout_s=SETTLE_TIMEOUT_S, stable_polls=3):
+    """Wait (without pressing anything) until the page has finished loading:
+    it has text and the text stops changing. Used for NSEX04, which has no
+    field or message of its own to be recognized by."""
+    start_time = time.time()
+    previous = None
+    equal = 0
+    while time.time() - start_time < timeout_s:
+        interaction.check_cancel()
+        text = read_text(page).strip()
+        equal = equal + 1 if (text and text == previous) else 0
+        previous = text
+        if equal >= stable_polls:
+            return
+        time.sleep(0.5)
+
+
+def _wait_for_known_screen(page, timeout_s=SETTLE_TIMEOUT_S):
+    """Wait (without pressing anything) until the page is recognized.
+    Returns the screen name, or None if it never was."""
+    start_time = time.time()
+    while True:
+        interaction.check_cancel()
+        screen = current_screen(page)
+        if screen is not None or time.time() - start_time >= timeout_s:
+            return screen
+        time.sleep(0.5)
 
 
 def wait_for_screen(page, name, timeout_s=30):
@@ -437,9 +481,17 @@ def advance(page, origin, destination, errors, data, anchor_field=None):
         if screen == destination:
             return
         if destination == "NSEX04" and screen not in (origin, "NSEX05"):
-            return  # NSEX04 has no fields of its own to recognize it by
-        if destination == "NSEX06" and screen != origin:
-            return  # neither does NSEX06; it is enough that the screen changed
+            # NSEX04 has no fields of its own to recognize it by: it is
+            # enough that the page changed, but wait until it has finished
+            # loading so the next Enter is not pressed on a loading page.
+            _wait_until_settled(page)
+            return
+        if screen is None:
+            # The next screen is still loading: wait for it instead of
+            # pressing Enter again.
+            screen = _wait_for_known_screen(page)
+            if screen == destination:
+                return
 
         messages = re.findall(r"ERROR:?\s*([^\n\r]+)", read_text(page).upper())
         if not messages:
@@ -472,13 +524,96 @@ def _already_on_selection(page, timeout_s=20):
     return _wait_for_field(page, "ici_selectMarket", timeout_s=timeout_s) is not None
 
 
-def save_automatically(page, d):
-    """Press Enter on NSEX05 (saves), then on NSEX06, and wait for IMPACT to
-    go back to the selection screen."""
-    advance(page, "NSEX05", "NSEX06", {}, d, anchor_field="ici_trailerCode")
+def _wait_for_save_result(page, text_before, timeout_s=SAVE_TIMEOUT_S):
+    """After pressing Enter on NSEX05, wait (pressing nothing) for the
+    result. Returns:
+      "completed"  NSEX06 is showing ("Request Completed")
+      "selection"  IMPACT is already back on the selection screen
+      "warning"    NSEX05 reloaded with a message (press Enter again)
+      ("error", text)  NSEX05 reloaded with an error
+      "timeout"    nothing happened within `timeout_s`
+    """
+    start_time = time.time()
+    stable_polls = 0
+    last_text = None
 
-    if current_screen(page) != "SELECTION":
-        advance(page, "NSEX06", "SELECTION", {}, d)
+    while time.time() - start_time < timeout_s:
+        interaction.check_cancel()
+        screen = current_screen(page)
+
+        if screen == "NSEX06":
+            return "completed"
+        if screen == "SELECTION":
+            return "selection"
+
+        if screen == "NSEX05":
+            text = read_text(page).upper()
+            errors = re.findall(r"ERROR:?\s*([^\n\r]+)", text)
+            if errors:
+                return ("error", errors[0].strip())
+            # A warning is the same screen reloaded with a new message.
+            changed = text != text_before.upper()
+            stable_polls = stable_polls + 1 if (changed and text == last_text) else 0
+            last_text = text
+            if stable_polls >= 2:
+                return "warning"
+
+        time.sleep(0.5)
+
+    return "timeout"
+
+
+def save_automatically(page, d):
+    """Save the security: Enter on NSEX05 (repeated only if IMPACT shows a
+    warning), recognize NSEX06 by its "Request Completed" message, then
+    exactly ONE Enter on NSEX06 to go back to the selection screen (NSEX01).
+
+    Enter is only pressed on a screen that was identified, and never on
+    NSEX01: there an Enter with nothing selected gives "SKELETON RECORD NOT
+    FOUND".
+    """
+    outcome = None
+
+    for _ in range(MAX_ENTERS_PER_SCREEN):
+        interaction.check_cancel()
+        if current_screen(page) != "NSEX05":
+            raise ImpactError(
+                "Auto-save: NSEX05 is not on screen, so Enter was not pressed."
+            )
+
+        text_before = read_text(page)
+        enter(page, "ici_trailerCode")
+        outcome = _wait_for_save_result(page, text_before)
+
+        if outcome == "warning":
+            continue
+        break
+    else:
+        raise ImpactError("Auto-save: NSEX05 kept showing warnings.")
+
+    if isinstance(outcome, tuple):
+        raise ImpactError(f"Unhandled error in NSEX05: {outcome[1]}")
+    if outcome == "timeout":
+        raise ImpactError(
+            "Auto-save: IMPACT did not answer after pressing Enter on NSEX05."
+        )
+
+    if outcome == "completed":
+        text = read_text(page).upper()
+        name = (d.security_des or "").upper()
+        if name and name not in text:
+            print(f"Warning: NSEX06 does not show the security name {name}.")
+        print(f"NSEX06: Request Completed ({d.security_des}).")
+
+        # One Enter, no more: it takes IMPACT back to NSEX01.
+        enter(page)
+        try:
+            wait_for_screen(page, "SELECTION", timeout_s=SETTLE_TIMEOUT_S * 2)
+        except ImpactError:
+            raise ImpactError(
+                "Auto-save: IMPACT did not go back to the selection screen "
+                "after NSEX06 (Enter was pressed once and not repeated)."
+            )
 
 
 def create_security(page, sec, already_on_selection=False, auto_save=False):
