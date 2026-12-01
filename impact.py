@@ -595,10 +595,13 @@ def advance(page, origin, destination, errors, data, anchor_field=None):
 # CREATING ONE SECURITY
 # ============================================================
 
-def _already_on_selection(page, timeout_s=20):
-    """True if the market and instrument selection screen is already open
-    (after saving a security IMPACT goes back to it)."""
-    return _wait_for_field(page, "ici_selectMarket", timeout_s=timeout_s) is not None
+def _fill_selection(page, config):
+    """Fill the currency (if the skeleton has one), market and instrument
+    boxes of the selection screen (NSEX01)."""
+    if config.currency:
+        set_value(page, "ici_selectCurrency", config.currency)
+    set_value(page, "ici_selectMarket", config.market)
+    set_value(page, "ici_selectInstrument", config.instrument)
 
 
 def _wait_for_save_result(page, text_before, timeout_s=SAVE_TIMEOUT_S):
@@ -682,15 +685,11 @@ def save_automatically(page, d):
             print(f"Warning: NSEX06 does not show the security name {name}.")
         print(f"NSEX06: Request Completed ({d.security_des}).")
 
-        # One Enter, no more: it takes IMPACT back to NSEX01.
+        # One Enter, no more: it takes IMPACT back to NSEX01. NSEX01 is not
+        # verified: it is assumed (the next security starts by filling the
+        # selection fields, which wait for the page by themselves).
         enter(page)
-        try:
-            wait_for_screen(page, "SELECTION", timeout_s=SETTLE_TIMEOUT_S * 2)
-        except ImpactError:
-            raise ImpactError(
-                "Auto-save: IMPACT did not go back to the selection screen "
-                "after NSEX06 (Enter was pressed once and not repeated)."
-            )
+        print("NSEX06: Enter pressed; assuming the next page is NSEX01.")
 
 
 def create_security(page, sec, already_on_selection=False, auto_save=False):
@@ -700,20 +699,27 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
     data (list).
 
     With `already_on_selection` the page is assumed to already be on the
-    selection screen and it goes straight to entering the currency, market
-    and instrument; otherwise it navigates with changeProgram.
+    selection screen (it is not verified) and it goes straight to entering
+    the currency, market and instrument; if those boxes are not found it
+    navigates with changeProgram and tries once more. Otherwise it navigates
+    with changeProgram first.
     """
     config = IMPACT_CONFIG[sec.skeleton]
     d = build_data(sec)
     if config.prepare:
         config.prepare(d)
 
-    if not (already_on_selection and _already_on_selection(page)):
+    if not already_on_selection:
         go_to_selection(page)
-    if config.currency:
-        set_value(page, "ici_selectCurrency", config.currency)
-    set_value(page, "ici_selectMarket", config.market)
-    set_value(page, "ici_selectInstrument", config.instrument)
+    try:
+        _fill_selection(page, config)
+    except ImpactError:
+        if not already_on_selection:
+            raise
+        # The selection screen that was assumed is not there: navigate to it
+        # and try once more.
+        go_to_selection(page)
+        _fill_selection(page, config)
     enter(page, "ici_selectInstrument")
     wait_for_screen(page, "NSEX02")
 
