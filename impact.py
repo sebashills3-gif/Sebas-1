@@ -247,6 +247,40 @@ def prepare_zero_coupon(d):
         d.security_des = padded
 
 
+# Extra zeros added on each side of the decimal point each time IMPACT says
+# the security name is a duplicate, and how many times it is tried.
+ZERO_ADD_RANGE = (1, 3)
+MAX_NAME_ATTEMPTS = 10
+_PADDED_ZEROS = re.compile(r"(?<!\S)(0+)\.(0+)(?!\S)")
+
+
+def add_zeros_to_name(security_des):
+    """HSBC 0.0 12/12/29 -> HSBC 000.0000 12/12/29: a random number of extra
+    zeros before and after the decimal point, on top of the ones already
+    there. Returns None if the name has no 0.0-style coupon to grow."""
+    extra_before = _RANDOM.randint(*ZERO_ADD_RANGE)
+    extra_after = _RANDOM.randint(*ZERO_ADD_RANGE)
+
+    def grow(match):
+        return ("0" * (len(match.group(1)) + extra_before) + "." +
+                "0" * (len(match.group(2)) + extra_after))
+
+    grown, count = _PADDED_ZEROS.subn(grow, security_des or "", count=1)
+    return grown if count else pad_zero_coupon(security_des)
+
+
+def grow_zero_coupon_name(d):
+    """DUPLICATE SECURITY NAME: make the 5/85 name different by adding more
+    zeros to it."""
+    grown = add_zeros_to_name(d.security_des)
+    if grown is None:
+        raise ImpactError(
+            f"The duplicate security name '{d.security_des}' has no coupon "
+            "made of zeros to grow."
+        )
+    d.security_des = grown
+
+
 def nsex02_fields_zero_coupon(d):
     """Like 5/80, but the series is not entered and the sort suffix (CUSIP
     from the 3rd character to the second to last) is always entered."""
@@ -289,6 +323,9 @@ class ImpactConfig:
     nsex03: object = nsex03_fields
     nsex05: object = nsex05_fields
     prepare: object = None      # function(data) run before filling
+    # function(data) that changes the name when IMPACT answers "DUPLICATE
+    # SECURITY NAME NOT ALLOWED" while saving; None = not handled
+    on_duplicate_name: object = None
 
 
 # Skeletons IMPACT knows how to create (the key is the name used in
@@ -301,6 +338,7 @@ IMPACT_CONFIG = {
         nsex03=nsex03_fields_zero_coupon,
         nsex05=nsex05_fields_zero_coupon,
         prepare=prepare_zero_coupon,
+        on_duplicate_name=grow_zero_coupon_name,
     ),
     "8/04": ImpactConfig(market="8", instrument="04"),
     "EUR 3/01": ImpactConfig(
@@ -610,7 +648,7 @@ def _wait_for_save_result(page, text_before, timeout_s=SAVE_TIMEOUT_S):
       "completed"  NSEX06 is showing ("Request Completed")
       "selection"  IMPACT is already back on the selection screen
       "warning"    NSEX05 reloaded with a message (press Enter again)
-      ("error", text)  NSEX05 reloaded with an error
+      ("error", text)  NSEX05 (or NSEX02) shown with an error
       "timeout"    nothing happened within `timeout_s`
     """
     start_time = time.time()
@@ -626,11 +664,13 @@ def _wait_for_save_result(page, text_before, timeout_s=SAVE_TIMEOUT_S):
         if screen == "SELECTION":
             return "selection"
 
-        if screen == "NSEX05":
+        if screen in ("NSEX05", "NSEX02"):
             text = read_text(page).upper()
             errors = re.findall(r"ERROR:?\s*([^\n\r]+)", text)
             if errors:
                 return ("error", errors[0].strip())
+
+        if screen == "NSEX05":
             # A warning is the same screen reloaded with a new message.
             changed = text != text_before.upper()
             stable_polls = stable_polls + 1 if (changed and text == last_text) else 0
@@ -651,6 +691,10 @@ def save_automatically(page, d):
     Enter is only pressed on a screen that was identified, and never on
     NSEX01: there an Enter with nothing selected gives "SKELETON RECORD NOT
     FOUND".
+
+    Returns "saved", or "duplicate_name" if IMPACT sent the user back to
+    NSEX02 saying the security name already exists (the caller changes the
+    name and tries again).
     """
     outcome = None
 
@@ -672,7 +716,9 @@ def save_automatically(page, d):
         raise ImpactError("Auto-save: NSEX05 kept showing warnings.")
 
     if isinstance(outcome, tuple):
-        raise ImpactError(f"Unhandled error in NSEX05: {outcome[1]}")
+        if "DUPLICATE SECURITY NAME" in outcome[1].upper():
+            return "duplicate_name"
+        raise ImpactError(f"Unhandled error when saving: {outcome[1]}")
     if outcome == "timeout":
         raise ImpactError(
             "Auto-save: IMPACT did not answer after pressing Enter on NSEX05."
@@ -690,6 +736,26 @@ def save_automatically(page, d):
         # selection fields, which wait for the page by themselves).
         enter(page)
         print("NSEX06: Enter pressed; assuming the next page is NSEX01.")
+
+    return "saved"
+
+
+def _fill_screens(page, config, d):
+    """Fill NSEX02 to NSEX05, starting from NSEX02 (also used to go through
+    the screens again after IMPACT sends the user back to NSEX02)."""
+    fill_fields(page, config.nsex02(d))
+    advance(page, "NSEX02", "NSEX03", NSEX02_ERRORS, d,
+            anchor_field="ici_securityName")
+
+    fill_fields(page, config.nsex03(d))
+    advance(page, "NSEX03", "NSEX04", NSEX03_ERRORS, d,
+            anchor_field="ici_informationCommonStrikePrice")
+
+    advance(page, "NSEX04", "NSEX05", {}, d)
+
+    wait_for_screen(page, "NSEX05")
+    if config.fills_nsex05:
+        fill_fields(page, config.nsex05(d))
 
 
 def create_security(page, sec, already_on_selection=False, auto_save=False):
@@ -723,22 +789,31 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
     enter(page, "ici_selectInstrument")
     wait_for_screen(page, "NSEX02")
 
-    fill_fields(page, config.nsex02(d))
-    advance(page, "NSEX02", "NSEX03", NSEX02_ERRORS, d,
-            anchor_field="ici_securityName")
-
-    fill_fields(page, config.nsex03(d))
-    advance(page, "NSEX03", "NSEX04", NSEX03_ERRORS, d,
-            anchor_field="ici_informationCommonStrikePrice")
-
-    advance(page, "NSEX04", "NSEX05", {}, d)
-
-    wait_for_screen(page, "NSEX05")
-    if config.fills_nsex05:
-        fill_fields(page, config.nsex05(d))
+    _fill_screens(page, config, d)
 
     if auto_save:
-        save_automatically(page, d)
+        for attempt in range(1, MAX_NAME_ATTEMPTS + 1):
+            if save_automatically(page, d) == "saved":
+                break
+
+            if config.on_duplicate_name is None:
+                raise ImpactError(
+                    "Unhandled error when saving: DUPLICATE SECURITY NAME "
+                    "NOT ALLOWED"
+                )
+            # IMPACT sent us back to NSEX02: change the name and go through
+            # the screens again.
+            config.on_duplicate_name(d)
+            print(
+                f"DUPLICATE SECURITY NAME: trying '{d.security_des}' "
+                f"(attempt {attempt + 1})."
+            )
+            _fill_screens(page, config, d)
+        else:
+            raise ImpactError(
+                "The security name is still a duplicate after "
+                f"{MAX_NAME_ATTEMPTS} attempts."
+            )
 
     return d.notices
 
