@@ -740,21 +740,30 @@ def save_automatically(page, d):
     return "saved"
 
 
-def _fill_screens(page, config, d):
-    """Fill NSEX02 to NSEX05, starting from NSEX02 (also used to go through
-    the screens again after IMPACT sends the user back to NSEX02)."""
-    fill_fields(page, config.nsex02(d))
+def _fill_screens(page, config, d, only_name=False):
+    """Fill NSEX02 to NSEX05, starting from NSEX02.
+
+    With `only_name` (going through the screens again after IMPACT sent the
+    user back to NSEX02 because of a duplicate name) only the security name
+    is written: IMPACT keeps everything else, so nothing else is touched and
+    the screens are just passed with Enter.
+    """
+    if only_name:
+        set_value(page, "ici_securityName", d.security_des)
+    else:
+        fill_fields(page, config.nsex02(d))
     advance(page, "NSEX02", "NSEX03", NSEX02_ERRORS, d,
             anchor_field="ici_securityName")
 
-    fill_fields(page, config.nsex03(d))
+    if not only_name:
+        fill_fields(page, config.nsex03(d))
     advance(page, "NSEX03", "NSEX04", NSEX03_ERRORS, d,
             anchor_field="ici_informationCommonStrikePrice")
 
     advance(page, "NSEX04", "NSEX05", {}, d)
 
     wait_for_screen(page, "NSEX05")
-    if config.fills_nsex05:
+    if config.fills_nsex05 and not only_name:
         fill_fields(page, config.nsex05(d))
 
 
@@ -801,14 +810,14 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
                     "Unhandled error when saving: DUPLICATE SECURITY NAME "
                     "NOT ALLOWED"
                 )
-            # IMPACT sent us back to NSEX02: change the name and go through
-            # the screens again.
+            # IMPACT sent us back to NSEX02: change only the name and pass
+            # through the screens again (the other fields are kept).
             config.on_duplicate_name(d)
             print(
                 f"DUPLICATE SECURITY NAME: trying '{d.security_des}' "
                 f"(attempt {attempt + 1})."
             )
-            _fill_screens(page, config, d)
+            _fill_screens(page, config, d, only_name=True)
         else:
             raise ImpactError(
                 "The security name is still a duplicate after "
