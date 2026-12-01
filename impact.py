@@ -1,5 +1,5 @@
 """Creation of securities in IMPACT (screens NSEX02 to NSEX05) for the
-skeletons listed in IMPACT_CONFIG (5/80, EUR 3/01 and 8/04).
+skeletons listed in IMPACT_CONFIG (5/80, 5/85, EUR 3/01 and 8/04).
 
 For each security: navigate with changeProgram (the first time), choose the
 market and instrument of its skeleton, fill the screens with the already
@@ -9,6 +9,7 @@ auto-save is requested.
 """
 
 import calendar
+import random
 import re
 import time
 from dataclasses import dataclass
@@ -21,25 +22,6 @@ PROGRAM = ("NSEX", "HBSI", "")
 # the whole previous flow but are not created.
 ENTITIES_TO_CREATE = {"HBSI"}
 
-
-@dataclass(frozen=True)
-class ImpactConfig:
-    """How each skeleton is created in IMPACT."""
-    market: str
-    instrument: str
-    currency: str = None        # ici_selectCurrency box; None = not touched
-    fills_nsex05: bool = True   # False: nothing is entered in NSEX05
-
-
-# Skeletons IMPACT knows how to create (the key is the name used in
-# skeletons.SKELETONS).
-IMPACT_CONFIG = {
-    "5/80": ImpactConfig(market="5", instrument="80"),
-    "8/04": ImpactConfig(market="8", instrument="04"),
-    "EUR 3/01": ImpactConfig(
-        market="3", instrument="01", currency="EUR", fills_nsex05=False
-    ),
-}
 
 PAUSE_AFTER_ENTER_S = 1.5
 MAX_ENTERS_PER_SCREEN = 12
@@ -230,6 +212,101 @@ def nsex05_fields(d):
     if d.crncy == "USD" and (d.isin or "").upper().startswith("XS"):
         fields["ici_depositoryAccountPointer"] = "FORG"
     return fields
+
+
+# ---- 5/85 (zero coupon): same as 5/80 with some differences ------------
+
+# How many zeros go before and after the decimal point in the 5/85 security
+# name (a random amount on each side, within this inclusive range).
+ZERO_PAD_RANGE = (1, 5)
+_RANDOM = random.Random()
+
+
+def pad_zero_coupon(security_des):
+    """HSBC 0 12/15/2030 -> HSBC 0000.0000 12/15/2030 (a random number of
+    zeros before and after the decimal point). Returns None if the name has
+    no standalone 0 to pad."""
+    before = _RANDOM.randint(*ZERO_PAD_RANGE)
+    after = _RANDOM.randint(*ZERO_PAD_RANGE)
+    padded, count = re.subn(
+        r"(?<!\S)0(?!\S)", "0" * before + "." + "0" * after,
+        security_des or "", count=1,
+    )
+    return padded if count else None
+
+
+def prepare_zero_coupon(d):
+    """Adjust the data of a 5/85 before filling the screens."""
+    padded = pad_zero_coupon(d.security_des)
+    if padded is None:
+        d.notices.append(
+            f"SECURITY_DES '{d.security_des}' has no standalone 0 coupon to "
+            "pad; it is entered as is."
+        )
+    else:
+        d.security_des = padded
+
+
+def nsex02_fields_zero_coupon(d):
+    """Like 5/80, but the series is not entered and the sort suffix (CUSIP
+    from the 3rd character to the second to last) is always entered."""
+    fields = nsex02_fields(d)
+    fields["ici_description2"] = None
+    fields["ici_sortSuffix"] = (d.cusip or "")[2:-1] or None
+    return fields
+
+
+def nsex03_fields_zero_coupon(d):
+    """Like 5/80, but both dates come from ISSUE_DT and the first coupon
+    date, call date, call price, series flags and coupon frequency are not
+    entered."""
+    return {
+        "ici_informationCommonStrikePrice": d.cpn,
+        "ici_informationMaturity": d.maturity,
+        "ici_countryofOrigin": d.country,
+        "ici_datedDate": d.issue_dt,
+        "ici_issueDate": d.issue_dt,
+        "ici_informationIssueCommodityCode": d.commodity,
+    }
+
+
+def nsex05_fields_zero_coupon(d):
+    """Like 5/80, but the trailer code is always REP."""
+    fields = nsex05_fields(d)
+    fields["ici_trailerCode"] = "REP"
+    return fields
+
+
+@dataclass(frozen=True)
+class ImpactConfig:
+    """How each skeleton is created in IMPACT. The field builders default to
+    the 5/80 ones."""
+    market: str
+    instrument: str
+    currency: str = None        # ici_selectCurrency box; None = not touched
+    fills_nsex05: bool = True   # False: nothing is entered in NSEX05
+    nsex02: object = nsex02_fields
+    nsex03: object = nsex03_fields
+    nsex05: object = nsex05_fields
+    prepare: object = None      # function(data) run before filling
+
+
+# Skeletons IMPACT knows how to create (the key is the name used in
+# skeletons.SKELETONS).
+IMPACT_CONFIG = {
+    "5/80": ImpactConfig(market="5", instrument="80"),
+    "5/85": ImpactConfig(
+        market="5", instrument="85",
+        nsex02=nsex02_fields_zero_coupon,
+        nsex03=nsex03_fields_zero_coupon,
+        nsex05=nsex05_fields_zero_coupon,
+        prepare=prepare_zero_coupon,
+    ),
+    "8/04": ImpactConfig(market="8", instrument="04"),
+    "EUR 3/01": ImpactConfig(
+        market="3", instrument="01", currency="EUR", fills_nsex05=False
+    ),
+}
 
 
 # ============================================================
@@ -628,6 +705,8 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
     """
     config = IMPACT_CONFIG[sec.skeleton]
     d = build_data(sec)
+    if config.prepare:
+        config.prepare(d)
 
     if not (already_on_selection and _already_on_selection(page)):
         go_to_selection(page)
@@ -638,11 +717,11 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
     enter(page, "ici_selectInstrument")
     wait_for_screen(page, "NSEX02")
 
-    fill_fields(page, nsex02_fields(d))
+    fill_fields(page, config.nsex02(d))
     advance(page, "NSEX02", "NSEX03", NSEX02_ERRORS, d,
             anchor_field="ici_securityName")
 
-    fill_fields(page, nsex03_fields(d))
+    fill_fields(page, config.nsex03(d))
     advance(page, "NSEX03", "NSEX04", NSEX03_ERRORS, d,
             anchor_field="ici_informationCommonStrikePrice")
 
@@ -650,7 +729,7 @@ def create_security(page, sec, already_on_selection=False, auto_save=False):
 
     wait_for_screen(page, "NSEX05")
     if config.fills_nsex05:
-        fill_fields(page, nsex05_fields(d))
+        fill_fields(page, config.nsex05(d))
 
     if auto_save:
         save_automatically(page, d)
@@ -669,7 +748,7 @@ def _label(sec):
 
 def process_securities_in_impact(page, securities, auto_save=False):
     """Create in IMPACT the securities of the skeletons in IMPACT_CONFIG
-    (5/80, EUR 3/01 and 8/04), one by one.
+    (5/80, 5/85, EUR 3/01 and 8/04), one by one.
 
     By default it leaves each one ready on NSEX05 and waits for the person
     to save it by hand. With `auto_save` it presses Enter to save it (NSEX05

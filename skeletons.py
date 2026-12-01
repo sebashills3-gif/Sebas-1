@@ -32,6 +32,7 @@ SECURITY_DES = 15
 SECURITY_TYP = 8
 COLLAT_TYP = 9
 TYPE_OF_BOND = 10
+CALC_TYP = 11
 CALC_TYP_DES = 13
 MATURITY_ROW = 19
 DAY_COUNT_ROW = 20
@@ -51,6 +52,7 @@ EXPECTED_MNEMONICS = {
     SECURITY_TYP: "SECURITY_TYP",
     COLLAT_TYP: "COLLAT_TYP",
     TYPE_OF_BOND: "TYPE_OF_BOND",
+    CALC_TYP: "CALC_TYP",
     CALC_TYP_DES: "CALC_TYP_DES",
     SECURITY_DES: "SECURITY_DES",
     MATURITY_ROW: "MATURITY",
@@ -427,6 +429,18 @@ def _fixed_rate_skeleton(name, sector, currency, excludes, variants=()):
     )
 
 
+# 5/85: HSBC zero-coupon bonds. Every condition must be met; it has no
+# exclusions of its own.
+_ZERO_COUPON_CRITERIA = {
+    IS_UNIT_TRADED: "N",
+    CPN_TYP: "ZERO COUPON",
+    CRNCY: "USD",
+    CALC_TYP: "99",
+    MARKET_SECTOR_DES: "Corp",
+    CALC_TYP_DES: "*NO CALCULATIONS*",
+    SECURITY_DES: Contains("HSBC"),
+}
+
 SKELETONS = [
     _fixed_rate_skeleton(
         "5/80", "Corp", "USD", _FIXED_RATE_EXCLUSIONS,
@@ -437,6 +451,11 @@ SKELETONS = [
     _fixed_rate_skeleton(
         "EUR 3/01", "Corp", "EUR", _EUR_EXCLUSIONS,
         variants=[_VARIABLE_BUT_FIX_CRITERIA],
+    ),
+    Skeleton(
+        name="5/85",
+        criteria=_ZERO_COUPON_CRITERIA,
+        transformations=[],
     ),
     # 8/04: same as 5/80 but for government bonds (Govt instead of Corp) and
     # without the US DOMESTIC exclusion.
