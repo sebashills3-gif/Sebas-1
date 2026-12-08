@@ -134,6 +134,11 @@ def build_data(sec):
     # ISIN-derived one when applicable; otherwise the XLS ID_CUSIP).
     nickname = common if (bb is not None and bb == cusip) else bb
 
+    # SNAT (supranational) is entered as US.
+    country = value("CNTRY_OF_INCORPORATION")
+    if country and country.strip().upper() == "SNAT":
+        country = "US"
+
     series = (value("SERIES") or "").upper()
 
     frequency = None
@@ -158,7 +163,7 @@ def build_data(sec):
         commodity=(security_des or "")[:4] or None,
         nickname=nickname,
         series=series,
-        country=value("CNTRY_OF_INCORPORATION"),
+        country=country,
         int_acc=value("INT_ACC_DT"),
         issue_dt=value("ISSUE_DT"),
         first_cpn=value("FIRST_CPN_DT"),
