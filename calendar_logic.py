@@ -272,12 +272,27 @@ def csv_rows(word_code, holidays):
     ]
 
 
-def write_csv(path, rows):
-    """Like Excel's 'CSV (MS-DOS)': commas, CRLF, OEM (cp437) encoding.
-    Fields with commas or quotes are quoted."""
-    import csv
+def _csv_field(value):
+    value = str(value)
+    if any(c in value for c in ',"\r\n'):
+        return '"' + value.replace('"', '""') + '"'
+    return value
 
+
+def write_csv(path, rows, excel_text_dates=False):
+    """Like Excel's 'CSV (MS-DOS)': commas, CRLF, OEM (cp437) encoding.
+    Fields with commas or quotes are quoted.
+
+    The file always keeps the date as 010127, but Excel, when it opens a CSV
+    by double-click, turns it into the number 10127. With excel_text_dates
+    the date is written as ="010127": Excel shows (and saves) 010127, but
+    the raw file then has that formula, which an upload system would not
+    understand.
+    """
+    lines = [",".join(CSV_HEADER)]
+    for entity, code, day, description in rows:
+        day_field = f'="{day}"' if excel_text_dates else _csv_field(day)
+        lines.append(",".join([_csv_field(entity), _csv_field(code),
+                               day_field, _csv_field(description)]))
     with open(path, "w", newline="", encoding="cp437", errors="replace") as f:
-        writer = csv.writer(f, lineterminator="\r\n")
-        writer.writerow(CSV_HEADER)
-        writer.writerows(rows)
+        f.write("\r\n".join(lines) + "\r\n")

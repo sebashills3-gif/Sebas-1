@@ -59,7 +59,7 @@ def add_entry(doc, lines, screenshots, new_page=False):
         doc.add_picture(str(shot), width=Inches(6.5))
 
 
-def run(today, countries, start_delay):
+def run(today, countries, start_delay, excel_text_dates=False):
     from docx import Document
 
     cdr.make_dpi_aware()
@@ -108,7 +108,7 @@ def run(today, countries, start_delay):
         add_entry(doc, lines, shots, new_page=number > 0)
         rows += csv_rows(word_code, found)
         doc.save(doc_path)  # saved after every country: nothing is lost
-        write_csv(csv_path, rows)
+        write_csv(csv_path, rows, excel_text_dates)
 
         summary.append(f"{word_code} ({bbg_code}): " + (
             "; ".join(h.line() for h in found) or "Nothing to update"
@@ -143,6 +143,9 @@ def main():
     parser.add_argument("--fecha", help="simular otra fecha, AAAA-MM-DD")
     parser.add_argument("--espera", type=int, default=5,
                         help="segundos antes de empezar (default 5)")
+    parser.add_argument("--csv-excel", action="store_true",
+                        help='fecha del CSV como ="010127" para que Excel '
+                             "no quite el cero")
     parser.add_argument("--probar-ocr", metavar="IMAGEN",
                         help="solo probar el OCR sobre una imagen")
     args = parser.parse_args()
@@ -151,7 +154,7 @@ def main():
     if args.probar_ocr:
         test_ocr(args.probar_ocr, today)
     else:
-        run(today, pick_countries(args.paises), args.espera)
+        run(today, pick_countries(args.paises), args.espera, args.csv_excel)
 
 
 if __name__ == "__main__":

@@ -79,6 +79,9 @@ Opciones:
 - `--fecha 2026-11-04` simula que hoy es otra fecha (cambia mes y nombres).
 - `--probar-ocr imagen.png` solo prueba el OCR sobre una imagen guardada.
 - `--espera 10` segundos antes de empezar.
+- `--csv-excel` escribe la fecha del CSV como `="010127"` para que Excel no
+  le quite el cero al abrirlo con doble clic (el archivo crudo lleva esa
+  fórmula; no usarlo si el CSV se sube directo a otro sistema).
 
 Si en diciembre el mes siguiente es enero del año próximo, el script escribe
 el año nuevo en el cuadro del año de CDR antes de leer la lista.

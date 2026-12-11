@@ -217,3 +217,13 @@ def test_write_csv_like_excel_ms_dos(tmp_path):
         b",BR,010127,New Years Day\r\n"
         b',MX,020127,"Day, with comma"\r\n'
     )
+
+
+def test_write_csv_excel_text_dates_keeps_leading_zero(tmp_path):
+    path = tmp_path / "x.csv"
+    write_csv(path, [["", "BR", "010127", "Day, with comma"]],
+              excel_text_dates=True)
+    assert path.read_bytes() == (
+        b"Entity,Code,Date,Description\r\n"
+        b',BR,="010127","Day, with comma"\r\n'
+    )
