@@ -2,7 +2,8 @@
 
 Genera en **Descargas** la carpeta `Calendar Update <Mes>` y dentro el Word
 `Calendar Update <Mes corto> <año>.docx`. Para cada uno de los 31 países busca
-su código en CDR, lee la columna **Holidays/Events**, se queda con los
+su código en CDR, copia la columna **Holidays/Events** (arrastra el mouse
+sobre la lista y Bloomberg copia el texto; si no se copia nada, usa OCR), se queda con los
 feriados del **mes siguiente**, toma captura de toda la pantalla y escribe:
 
 ```
@@ -23,8 +24,9 @@ la captura de la vista inicial y, si las fechas del mes siguiente aparecieron
 solo después de bajar, también la captura en esa posición. Al terminar
 regresa la lista arriba.
 
-También guarda en `capturas/` cada captura y el recorte de la columna que
-leyó el OCR, por si hay que revisar algo.
+También guarda en `capturas/` cada captura y lo que leyó de la lista
+(`XX_lista_N.txt` con el texto copiado, o `.png` si usó OCR), por si hay que
+revisar algo.
 
 ## Instalación (una vez)
 
@@ -34,7 +36,7 @@ Windows 10/11 con Python 3.10+:
 pip install -r requirements.txt
 ```
 
-El OCR por defecto es el que trae Windows (no requiere instalar nada más).
+El OCR solo se usa de respaldo. Es el que trae Windows (no requiere instalar nada más).
 Si Windows dice que falta el idioma, en PowerShell como admin:
 `Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"`.
 Alternativa: instalar Tesseract y poner `"ocr": "tesseract"` en
@@ -46,8 +48,8 @@ Alternativa: instalar Tesseract y poner `"ocr": "tesseract"` en
 2. Corre `python calibrate.py` y sigue las instrucciones: pones el mouse
    sobre el cuadro amarillo, el cuadro del año y las dos esquinas de la lista
    de feriados, y presionas Enter en la consola.
-3. Al final hace una prueba de OCR y guarda `prueba_columna.png`: debe verse
-   solo la lista de feriados, completa.
+3. Al final prueba la lectura y guarda `prueba_lista.txt`: deben estar
+   todas las fechas que se ven en pantalla.
 4. Luego prueba el scroll: pon un país con lista larga (ej. `ID`) y presiona
    Enter. Te dice si la lista avanzó y si repitió al menos una fila (si se
    salta filas, baja `scroll_clicks`).

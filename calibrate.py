@@ -56,15 +56,15 @@ def main():
     cdr.save_config(config)
     print(f"\nGuardado en {cdr.CONFIG_PATH}")
 
-    print("\nPrueba del OCR con lo que hay ahora en pantalla:")
-    text = cdr.read_holidays_column(config, save_to="prueba_columna.png")
+    print("\nPrueba de lectura de la lista (selecciona y copia):")
+    text = cdr.read_holidays_column(config, save_to="prueba_lista")
     print(text)
     holidays = parse_holidays(text, date.today().year)
     print(f"\nFechas reconocidas: {len(holidays)}")
     for h in holidays:
         print("  " + h.line())
-    print("\nRevisa prueba_columna.png: debe verse solo la lista de feriados, "
-          "completa y sin cortar letras.")
+    print("\nEl texto leído quedó en prueba_lista.txt (o prueba_lista.png "
+          "si se usó OCR). Deben estar todas las fechas visibles.")
     test_scroll(config, holidays)
 
 
@@ -80,7 +80,7 @@ def test_scroll(config, before):
     before = parse_holidays(cdr.read_holidays_column(config), date.today().year)
     cdr.scroll_list(config)
     after = parse_holidays(
-        cdr.read_holidays_column(config, save_to="prueba_scroll.png"),
+        cdr.read_holidays_column(config, save_to="prueba_scroll"),
         date.today().year,
     )
     cdr.scroll_list_to_top(config)

@@ -151,7 +151,7 @@ def test_scan_list_scrolls_until_the_end_without_duplicates():
         "Dec 24 Christmas Eve", "Dec 25 Christmas Day",
     ]
     # first view + the view where the December dates appeared
-    assert state["shots"] == [0, 2]
+    assert shots == ["shot0.png", "shot2.png"]
     assert warnings == []
 
 
@@ -159,7 +159,7 @@ def test_scan_list_no_extra_shot_when_month_is_on_first_view():
     state, read, scroll, shot = _fake_screen(INDONESIA)
     holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 3)
     assert [h.day.day for h in holidays_in_month(holidays, 2026, 3)] == [20, 21]
-    assert state["shots"] == [0]
+    assert shots == ["shot0.png"]
     assert state["page"] == 0  # May already visible: no need to scroll
 
 
@@ -175,3 +175,14 @@ def test_scan_list_warns_when_scroll_skips_rows():
     holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 12)
     assert len(holidays) == 4
     assert warnings and "scroll_clicks" in warnings[0]
+
+
+def test_parse_clipboard_text_with_tabs_and_windows_line_ends():
+    text = ("Date\tHoliday Name\r\nJan 1\tNew Year's Day   \r\n"
+            "Jan 6\tEpiphany\r\n\r\nApr 25  \t Liberation Day\r\n")
+    holidays = parse_holidays(text, 2027)
+    assert [h.line() for h in holidays] == [
+        "Jan 1 New Year's Day",  # Friday
+        "Jan 6 Epiphany",
+        "Apr 25 Liberation Day - Sunday",
+    ]

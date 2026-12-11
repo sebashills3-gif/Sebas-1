@@ -27,6 +27,10 @@ DEFAULT_CONFIG = {
     "scroll_clicks": 3,
     # Seconds to wait after Enter so Bloomberg draws the new country
     "wait_after_enter": 3.0,
+    # How the list is read: "clipboard" (drag-select the list, Bloomberg
+    # copies it) or "ocr". With "clipboard", OCR is still used if nothing
+    # gets copied.
+    "read_method": "clipboard",
     # OCR engine: "windows" (built into Windows 10/11) or "tesseract"
     "ocr": "windows",
     "tesseract_cmd": r"C:\Program Files\Tesseract-OCR\tesseract.exe",
@@ -194,9 +198,42 @@ def ocr_text(image, config):
     return words_to_text(words)
 
 
+def copy_list_text(config):
+    """Drag a rectangle over the list (Bloomberg copies the selection) and
+    return the copied text; '' if nothing was copied."""
+    import pyautogui
+    import pyperclip
+
+    left, top, right, bottom = config["holidays_region"]
+    pyperclip.copy("")
+    pyautogui.moveTo(left, top)
+    pyautogui.mouseDown()
+    pyautogui.moveTo(right, bottom, duration=0.6)
+    pyautogui.mouseUp()
+    time.sleep(0.6)
+    text = pyperclip.paste() or ""
+    if not text.strip():
+        # Some setups need an explicit copy of the selection
+        pyautogui.hotkey("ctrl", "c")
+        time.sleep(0.6)
+        text = pyperclip.paste() or ""
+    return text
+
+
 def read_holidays_column(config, save_to=None):
-    """OCR of the Holidays/Events column as it is on screen now."""
+    """Text of the Holidays/Events column as it is on screen now.
+
+    `save_to` (no extension) keeps what was read, for checking: .txt with
+    the copied text, or .png with the image given to the OCR.
+    """
+    if config.get("read_method", "clipboard") == "clipboard":
+        text = copy_list_text(config)
+        if text.strip():
+            if save_to:
+                Path(f"{save_to}.txt").write_text(text, encoding="utf-8")
+            return text
+        print("  (no se copió nada; uso OCR)")
     image = grab_region(config["holidays_region"])
     if save_to:
-        image.save(save_to)
+        image.save(f"{save_to}.png")
     return ocr_text(image, config)

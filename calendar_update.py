@@ -84,9 +84,11 @@ def run(today, countries, start_delay):
             cdr.select_year(config, year)
 
         shot_number = iter(range(1, 100))
+        read_number = iter(range(1, 100))
         all_year, shots, warnings = scan_list(
             read_page=lambda: cdr.read_holidays_column(
-                config, save_to=shots_dir / f"{word_code}_columna.png"
+                config,
+                save_to=shots_dir / f"{word_code}_lista_{next(read_number)}",
             ),
             scroll_down=lambda: cdr.scroll_list(config),
             take_shot=lambda: cdr.full_screenshot(

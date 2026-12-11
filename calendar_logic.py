@@ -210,19 +210,23 @@ def scan_list(read_page, scroll_down, take_shot, year, month, max_pages=12):
     scroll_down() -> scroll the column one step
     take_shot()   -> take a full screenshot, returns its path
 
-    A screenshot is always taken of the first view. After a scroll, another
-    one is taken only if that view shows holidays of the target month that
-    were not visible before. Dates already read are not repeated.
+    The screenshot of each view is taken BEFORE reading it (reading may
+    select text and leave it highlighted). The first view is always kept;
+    the view after a scroll only if it shows holidays of the target month
+    that were not visible before. Dates already read are not repeated.
 
     Returns (holidays, screenshots, warnings).
     """
     seen = {}
-    shots = [take_shot()]
+    shots = []
     warnings = []
     previous_days = set()
     for page in range(max_pages):
         if page > 0:
             scroll_down()
+        shot = take_shot()
+        if page == 0:
+            shots.append(shot)
         found = parse_holidays(read_page(), year)
         days = {h.day for h in found}
         new = [h for h in found if h.day not in seen]
@@ -235,7 +239,7 @@ def scan_list(read_page, scroll_down, take_shot, year, month, max_pages=12):
                     "entre dos vistas); baja scroll_clicks"
                 )
             if any((h.day.year, h.day.month) == (year, month) for h in new):
-                shots.append(take_shot())
+                shots.append(shot)
         for h in new:
             seen[h.day] = h
         previous_days = days
