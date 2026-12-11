@@ -1,0 +1,136 @@
+"""Calendar Update: for each country, look up its holidays of next month in
+Bloomberg CDR and write them, with a screenshot, in a Word document.
+
+Use (Bloomberg open, CDR on screen, calibrate.py already run once):
+    python calendar_update.py
+    python calendar_update.py --paises UR,CZ        # only some countries
+    python calendar_update.py --probar-ocr foto.png # test OCR on an image
+"""
+
+import argparse
+import time
+from datetime import date
+from pathlib import Path
+
+import bloomberg_cdr as cdr
+from calendar_logic import (
+    COUNTRIES,
+    SHORT_MONTHS,
+    document_name,
+    entry_lines,
+    folder_name,
+    holidays_in_month,
+    next_month,
+    parse_holidays,
+)
+
+
+def downloads_folder():
+    return Path.home() / "Downloads"
+
+
+def pick_countries(selection):
+    """All countries, or only the ones listed ('UR,CZ': Word or Bloomberg
+    codes)."""
+    if not selection:
+        return COUNTRIES
+    wanted = {c.strip().upper() for c in selection.split(",") if c.strip()}
+    chosen = [c for c in COUNTRIES if c[0] in wanted or c[1] in wanted]
+    unknown = wanted - {c[0] for c in chosen} - {c[1] for c in chosen}
+    if unknown:
+        raise SystemExit("Códigos desconocidos: " + ", ".join(sorted(unknown)))
+    return chosen
+
+
+def add_entry(doc, lines, screenshot):
+    from docx.shared import Inches
+
+    for line in lines:
+        doc.add_paragraph(line)
+    doc.add_picture(str(screenshot), width=Inches(6.5))
+    doc.add_paragraph("")
+
+
+def run(today, countries, start_delay):
+    from docx import Document
+
+    cdr.make_dpi_aware()
+    config = cdr.load_config()
+    cdr.check_config(config)
+
+    year, month = next_month(today)
+    out_dir = downloads_folder() / folder_name(today)
+    shots_dir = out_dir / "capturas"
+    shots_dir.mkdir(parents=True, exist_ok=True)
+    doc_path = out_dir / document_name(today)
+
+    print(f"Feriados de {SHORT_MONTHS[month]} {year} -> {doc_path}")
+    print(f"Tienes {start_delay} s para dejar Bloomberg (CDR) al frente.")
+    print("Para abortar: mueve el mouse a una esquina de la pantalla.")
+    time.sleep(start_delay)
+
+    doc = Document()
+    summary, to_review = [], []
+    for word_code, bbg_code, name in countries:
+        cdr.select_country(config, bbg_code)
+        # CDR shows the current year; in December next month is next year.
+        if year != date.today().year:
+            cdr.select_year(config, year)
+
+        shot = cdr.full_screenshot(config, shots_dir / f"{word_code}.png")
+        text = cdr.read_holidays_column(
+            config, save_to=shots_dir / f"{word_code}_columna.png"
+        )
+        all_year = parse_holidays(text, year)
+        found = holidays_in_month(all_year, year, month)
+
+        lines = entry_lines(word_code, name, found)
+        add_entry(doc, lines, shot)
+        doc.save(doc_path)  # saved after every country: nothing is lost
+
+        summary.append(f"{word_code} ({bbg_code}): " + (
+            "; ".join(h.line() for h in found) or "Nothing to update"
+        ))
+        if not all_year:
+            # Every country has some holiday in the year: OCR read nothing.
+            to_review.append(word_code)
+
+    print("\n".join(["", "Resumen:"] + summary))
+    if to_review:
+        print("\nREVISAR (el OCR no leyó ninguna fecha del año): "
+              + ", ".join(to_review))
+    print(f"\nListo: {doc_path}")
+
+
+def test_ocr(image_path, today):
+    """Run the OCR on a saved image of the column and show what it read."""
+    from PIL import Image
+
+    config = cdr.load_config()
+    year, month = next_month(today)
+    text = cdr.ocr_text(Image.open(image_path), config)
+    print("Texto leído:\n" + text)
+    print(f"\nFeriados de {SHORT_MONTHS[month]} {year}:")
+    for h in holidays_in_month(parse_holidays(text, year), year, month):
+        print("  " + h.line())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--paises", help="solo estos códigos, ej. UR,CZ")
+    parser.add_argument("--fecha", help="simular otra fecha, AAAA-MM-DD")
+    parser.add_argument("--espera", type=int, default=5,
+                        help="segundos antes de empezar (default 5)")
+    parser.add_argument("--probar-ocr", metavar="IMAGEN",
+                        help="solo probar el OCR sobre una imagen")
+    args = parser.parse_args()
+
+    today = date.fromisoformat(args.fecha) if args.fecha else date.today()
+    if args.probar_ocr:
+        test_ocr(args.probar_ocr, today)
+    else:
+        run(today, pick_countries(args.paises), args.espera)
+
+
+if __name__ == "__main__":
+    main()

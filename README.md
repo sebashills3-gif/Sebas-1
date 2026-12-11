@@ -1,0 +1,78 @@
+# Calendar Update (Bloomberg CDR)
+
+Genera en **Descargas** la carpeta `Calendar Update <Mes>` y dentro el Word
+`Calendar Update <Mes corto> <año>.docx`. Para cada uno de los 31 países busca
+su código en CDR, lee la columna **Holidays/Events**, se queda con los
+feriados del **mes siguiente**, toma captura de toda la pantalla y escribe:
+
+```
+Uruguay - Holiday code UY -
+
+Dec 25 Christmas Day
+[captura]
+```
+
+- Sin feriados: `Egypt - Holiday code EG - Nothing to update` + captura.
+- Feriado en fin de semana: `Dec 26 Christmas Holiday - Saturday`.
+- Si **todos** los feriados del mes caen en fin de semana, el encabezado dice
+  `Nothing to update` y abajo se listan igual con Saturday/Sunday.
+
+También guarda en `capturas/` cada captura y el recorte de la columna que
+leyó el OCR, por si hay que revisar algo.
+
+## Instalación (una vez)
+
+Windows 10/11 con Python 3.10+:
+
+```
+pip install -r requirements.txt
+```
+
+El OCR por defecto es el que trae Windows (no requiere instalar nada más).
+Si Windows dice que falta el idioma, en PowerShell como admin:
+`Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"`.
+Alternativa: instalar Tesseract y poner `"ocr": "tesseract"` en
+`calendar_config.json`.
+
+## Calibrar (una vez por PC)
+
+1. Abre Bloomberg, escribe `CDR <GO>` en el panel y monitor que vas a usar.
+2. Corre `python calibrate.py` y sigue las instrucciones: pones el mouse
+   sobre el cuadro amarillo, el cuadro del año y las dos esquinas de la lista
+   de feriados, y presionas Enter en la consola.
+3. Al final hace una prueba de OCR y guarda `prueba_columna.png`: debe verse
+   solo la lista de feriados, completa.
+
+Repite la calibración si cambias resolución, escala de Windows o mueves el
+panel de Bloomberg.
+
+## Correr
+
+Con CDR abierto en Bloomberg:
+
+```
+python calendar_update.py
+```
+
+Tienes 5 segundos para dejar Bloomberg al frente; no toques mouse ni teclado
+mientras corre. Para abortar, mueve el mouse a una esquina de la pantalla.
+
+Opciones:
+
+- `--paises UR,CZ` solo esos países (sirve código Word o Bloomberg).
+- `--fecha 2026-11-04` simula que hoy es otra fecha (cambia mes y nombres).
+- `--probar-ocr imagen.png` solo prueba el OCR sobre una imagen guardada.
+- `--espera 10` segundos antes de empezar.
+
+Si en diciembre el mes siguiente es enero del año próximo, el script escribe
+el año nuevo en el cuadro del año de CDR antes de leer la lista.
+
+## Archivos
+
+- `calendar_logic.py`: lista de países, fechas, nombres, lectura del texto
+  del OCR y formato de cada entrada (todo probado con pytest).
+- `bloomberg_cdr.py`: clics en CDR, capturas y OCR. Aquí se ajusta si algo
+  de la pantalla de Bloomberg se comporta distinto.
+- `calendar_update.py`: el flujo completo y el Word.
+- `calibrate.py`: guarda las posiciones en `calendar_config.json`.
+- `tests/`: `python -m pytest`.

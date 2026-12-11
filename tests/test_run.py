@@ -1,0 +1,68 @@
+"""End-to-end run with Bloomberg and the screen replaced by fakes."""
+
+import sys
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+docx = pytest.importorskip("docx")
+PIL = pytest.importorskip("PIL")
+
+import bloomberg_cdr as cdr  # noqa: E402
+import calendar_update as cu  # noqa: E402
+
+FAKE_COLUMNS = {
+    "UR": "Date Holiday Name\nNov 2 All Souls' Day\nDec 25 Christmas Day",
+    "EG": "Jan 7 Coptic Christmas",
+    "CZ": "Dec 25 Christmas Day\nDec 26 Christmas Holiday",
+}
+
+
+def test_run_builds_folder_and_word(tmp_path, monkeypatch):
+    from PIL import Image
+
+    state = {}
+    years = []
+    monkeypatch.setattr(cu, "downloads_folder", lambda: tmp_path)
+    monkeypatch.setattr(cdr, "load_config", lambda: {
+        "country_box": [1, 1], "year_box": [1, 1],
+        "holidays_region": [0, 0, 1, 1],
+    })
+    monkeypatch.setattr(cdr, "select_country",
+                        lambda config, code: state.update(code=code))
+    monkeypatch.setattr(cdr, "select_year",
+                        lambda config, year: years.append(year))
+
+    def fake_shot(config, path):
+        Image.new("RGB", (40, 20)).save(path)
+        return path
+
+    monkeypatch.setattr(cdr, "full_screenshot", fake_shot)
+    monkeypatch.setattr(cdr, "read_holidays_column",
+                        lambda config, save_to=None: FAKE_COLUMNS[state["code"]])
+
+    cu.run(date(2026, 11, 4), cu.pick_countries("UY,EG,CZ"), start_delay=0)
+
+    doc_path = tmp_path / "Calendar Update Noviembre" / "Calendar Update Nov 2026.docx"
+    assert doc_path.exists()
+    texts = [p.text for p in docx.Document(doc_path).paragraphs if p.text]
+    assert texts == [
+        "Czech Republic - Holiday code CZ - ",
+        "Dec 25 Christmas Day",
+        "Dec 26 Christmas Holiday - Saturday",
+        "Egypt - Holiday code EG - Nothing to update",
+        "Uruguay - Holiday code UY - ",
+        "Dec 25 Christmas Day",
+    ]
+    assert len(docx.Document(doc_path).inline_shapes) == 3
+    if date.today().year == 2026:
+        assert years == []  # December is still this year: no year change
+
+
+def test_pick_countries_accepts_both_codes():
+    assert [c[0] for c in cu.pick_countries("ur, ZS")] == ["ZS", "UY"]
+    with pytest.raises(SystemExit):
+        cu.pick_countries("XX")

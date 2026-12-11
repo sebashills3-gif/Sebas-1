@@ -1,0 +1,199 @@
+"""Pure logic of the Calendar Update: dates, names, OCR text parsing and the
+text of each country entry in the Word document.
+
+Nothing here touches Bloomberg, the screen or Word, so all of it is covered
+by the tests in tests/test_calendar_logic.py.
+"""
+
+import calendar
+import difflib
+import re
+from dataclasses import dataclass
+from datetime import date
+
+# (code written in the Word, code typed in Bloomberg CDR, country name)
+COUNTRIES = [
+    ("AU", "AU", "Australia"),
+    ("BR", "BZ", "Brazil"),
+    ("CA", "CA", "Canada"),
+    ("CL", "CL", "Chile"),
+    ("CN", "CH", "China"),
+    ("CZ", "CZ", "Czech Republic"),
+    ("EG", "EG", "Egypt"),
+    ("GB", "GB", "United Kingdom"),
+    ("FR", "FR", "France"),
+    ("DE", "GE", "Germany"),
+    ("HK", "HK", "Hong Kong"),
+    ("HU", "HU", "Hungary"),
+    ("ID", "ID", "Indonesia"),
+    ("IT", "IT", "Italy"),
+    ("JP", "JN", "Japan"),
+    ("MY", "MA", "Malaysia"),
+    ("MX", "MX", "Mexico"),
+    ("NZ", "NZ", "New Zealand"),
+    ("PE", "PE", "Peru"),
+    ("PH", "PH", "Philippines"),
+    ("PL", "PD", "Poland"),
+    ("RO", "RO", "Romania"),
+    ("RU", "RU", "Russia"),
+    ("SG", "SI", "Singapore"),
+    ("SK", "SO", "Slovakia"),
+    ("ZS", "SA", "South Africa"),
+    ("ES", "SP", "Spain"),
+    ("LK", "SL", "Sri Lanka"),
+    ("TH", "TH", "Thailand"),
+    ("TR", "TU", "Turkey"),
+    ("UY", "UR", "Uruguay"),
+]
+
+SPANISH_MONTHS = [
+    "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
+    "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+
+# English abbreviations, the same ones Bloomberg shows ("Dec 25").
+SHORT_MONTHS = [calendar.month_abbr[m] for m in range(13)]  # "", "Jan", ...
+MONTH_BY_ABBR = {SHORT_MONTHS[m].lower(): m for m in range(1, 13)}
+
+WEEKEND_NAMES = {5: "Saturday", 6: "Sunday"}
+
+NOTHING_TO_UPDATE = "Nothing to update"
+
+
+@dataclass(frozen=True)
+class Holiday:
+    day: date
+    name: str
+
+    @property
+    def weekend_name(self):
+        """'Saturday' / 'Sunday', or None on a weekday."""
+        return WEEKEND_NAMES.get(self.day.weekday())
+
+    def line(self):
+        """'Dec 25 Christmas Day' or 'Dec 26 Christmas Holiday - Saturday'."""
+        text = f"{SHORT_MONTHS[self.day.month]} {self.day.day} {self.name}"
+        if self.weekend_name:
+            text += f" - {self.weekend_name}"
+        return text
+
+
+# ------------------------------------------------------------------
+# Dates and names
+# ------------------------------------------------------------------
+
+def next_month(today):
+    """(year, month) of the month after `today`; December -> January."""
+    if today.month == 12:
+        return today.year + 1, 1
+    return today.year, today.month + 1
+
+
+def folder_name(today):
+    """'Calendar Update Noviembre' (month of the run, in Spanish)."""
+    return f"Calendar Update {SPANISH_MONTHS[today.month]}"
+
+
+def document_name(today):
+    """'Calendar Update Nov 2026.docx' (month of the run, short)."""
+    return f"Calendar Update {SHORT_MONTHS[today.month]} {today.year}.docx"
+
+
+# ------------------------------------------------------------------
+# OCR text -> holidays
+# ------------------------------------------------------------------
+
+# "Dec 25 Christmas Day"; OCR sometimes reads digits as letters (O, S, l...)
+_LINE = re.compile(r"^\s*([A-Za-z]{3})\.?\s*([0-9OoSlIiZz|]{1,2})\b\s*(.*)$")
+_DIGIT_FIXES = str.maketrans(
+    {"O": "0", "o": "0", "S": "5", "l": "1", "I": "1", "i": "1", "|": "1",
+     "Z": "2", "z": "2"}
+)
+
+
+def _month_from_text(text):
+    """Month number from a (possibly misread) 3-letter abbreviation."""
+    key = text[:3].lower()
+    if key in MONTH_BY_ABBR:
+        return MONTH_BY_ABBR[key]
+    close = difflib.get_close_matches(key, MONTH_BY_ABBR, n=1, cutoff=0.6)
+    return MONTH_BY_ABBR[close[0]] if close else None
+
+
+def _clean_name(name):
+    """Remove OCR noise around the holiday name."""
+    name = re.sub(r"\s+", " ", name).strip(" .,:;|_-~'\"")
+    return name
+
+
+def words_to_text(words):
+    """Rebuild the rows of the column from OCR words.
+
+    `words` are (x, y, height, text) with y the top of the word. OCR engines
+    may return the Date and the Holiday Name of the same row as separate
+    lines (there is a wide gap between them); grouping by height puts them
+    back together. Returns one text line per row, top to bottom.
+    """
+    rows = []  # each row: [center_y, height, [(x, text), ...]]
+    for x, y, height, text in sorted(words, key=lambda w: w[1] + w[2] / 2):
+        center = y + height / 2
+        if rows and abs(center - rows[-1][0]) < max(height, rows[-1][1]) / 2:
+            rows[-1][2].append((x, text))
+        else:
+            rows.append([center, height, [(x, text)]])
+    return "\n".join(
+        " ".join(text for _, text in sorted(row[2])) for row in rows
+    )
+
+
+def parse_holidays(text, year):
+    """Read the text of the Holidays/Events column and return the holidays.
+
+    Each useful line looks like 'Dec 25 Christmas Day'. Header lines
+    ('Date Holiday Name'), empty lines and lines that are not a valid date
+    are ignored. `year` is the year selected in CDR.
+    """
+    holidays = []
+    for raw in text.splitlines():
+        match = _LINE.match(raw)
+        if not match:
+            continue
+        month = _month_from_text(match.group(1))
+        if month is None:
+            continue
+        try:
+            day_number = int(match.group(2).translate(_DIGIT_FIXES))
+            day = date(year, month, day_number)
+        except ValueError:
+            continue
+        holidays.append(Holiday(day, _clean_name(match.group(3))))
+    return holidays
+
+
+def holidays_in_month(holidays, year, month):
+    """Only the holidays of that month, sorted and without duplicates."""
+    chosen = {
+        h.day: h for h in holidays if (h.day.year, h.day.month) == (year, month)
+    }
+    return [chosen[d] for d in sorted(chosen)]
+
+
+# ------------------------------------------------------------------
+# Text of the Word entry
+# ------------------------------------------------------------------
+
+def entry_lines(word_code, country_name, holidays):
+    """Lines of one country entry (the screenshot goes after them).
+
+    - No holidays:        ['Egypt - Holiday code EG - Nothing to update']
+    - With holidays:      ['Uruguay - Holiday code UY - ', '', 'Dec 25 ...']
+    - Only weekend ones:  header ends with 'Nothing to update' and the dates
+                          are listed anyway, marked Saturday/Sunday.
+    """
+    header = f"{country_name} - Holiday code {word_code} - "
+    if not holidays:
+        return [header + NOTHING_TO_UPDATE]
+    lines = [h.line() for h in holidays]
+    if all(h.weekend_name for h in holidays):
+        return [header + NOTHING_TO_UPDATE, ""] + lines
+    return [header, ""] + lines

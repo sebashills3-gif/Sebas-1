@@ -1,0 +1,167 @@
+"""Everything that touches the screen: clicks in Bloomberg CDR, screenshots
+and OCR of the Holidays/Events column.
+
+Positions come from calendar_config.json, created with calibrate.py on the
+PC where it runs (they depend on resolution, Windows scaling and where the
+Bloomberg panel is). Windows only.
+"""
+
+import json
+import time
+from pathlib import Path
+
+from calendar_logic import words_to_text
+
+CONFIG_PATH = Path(__file__).with_name("calendar_config.json")
+
+DEFAULT_CONFIG = {
+    # Clicks (screen pixels, x/y)
+    "country_box": None,      # yellow box where the country code is typed
+    "year_box": None,         # orange box with the year (2026)
+    # Holidays/Events column, just the rows (no "Date / Holiday Name" title)
+    "holidays_region": None,  # [left, top, right, bottom]
+    # Screenshot: 1 = main monitor, 2 = second monitor..., 0 = all monitors
+    "monitor": 1,
+    # Seconds to wait after Enter so Bloomberg draws the new country
+    "wait_after_enter": 3.0,
+    # OCR engine: "windows" (built into Windows 10/11) or "tesseract"
+    "ocr": "windows",
+    "tesseract_cmd": r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+    # How much the column is enlarged before OCR (helps with small fonts)
+    "ocr_scale": 3,
+}
+
+
+def make_dpi_aware():
+    """With Windows scaling at 125%/150% the mouse and the screenshots would
+    use different pixels; this makes both use real pixels."""
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+
+
+def load_config():
+    config = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.exists():
+        config.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+    return config
+
+
+def save_config(config):
+    CONFIG_PATH.write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+
+def check_config(config):
+    missing = [
+        k for k in ("country_box", "year_box", "holidays_region")
+        if not config.get(k)
+    ]
+    if missing:
+        raise SystemExit(
+            "Falta calibrar: " + ", ".join(missing)
+            + ". Corre primero: python calibrate.py"
+        )
+
+
+# ------------------------------------------------------------------
+# Typing in Bloomberg
+# ------------------------------------------------------------------
+
+def _type_in_box(xy, text, wait):
+    """Click a Bloomberg field, erase what it has, type and press Enter."""
+    import pyautogui
+
+    pyautogui.click(*xy)
+    time.sleep(0.3)
+    pyautogui.press("end")
+    pyautogui.press("backspace", presses=10, interval=0.02)
+    pyautogui.write(text, interval=0.05)
+    pyautogui.press("enter")
+    time.sleep(wait)
+
+
+def select_country(config, bloomberg_code):
+    """Type the country code (e.g. 'UR') in the yellow box of CDR."""
+    _type_in_box(config["country_box"], bloomberg_code,
+                 config["wait_after_enter"])
+
+
+def select_year(config, year):
+    """Type the year in the orange year box of CDR."""
+    _type_in_box(config["year_box"], str(year), config["wait_after_enter"])
+
+
+# ------------------------------------------------------------------
+# Screenshots and OCR
+# ------------------------------------------------------------------
+
+def full_screenshot(config, path):
+    """Screenshot of the whole monitor, saved as PNG at `path`."""
+    import mss
+    import mss.tools
+
+    with mss.mss() as sct:
+        shot = sct.grab(sct.monitors[config["monitor"]])
+        mss.tools.to_png(shot.rgb, shot.size, output=str(path))
+    return path
+
+
+def grab_region(region):
+    """PIL image of a screen region [left, top, right, bottom]."""
+    import mss
+    from PIL import Image
+
+    left, top, right, bottom = region
+    with mss.mss() as sct:
+        shot = sct.grab({"left": left, "top": top,
+                         "width": right - left, "height": bottom - top})
+        return Image.frombytes("RGB", shot.size, shot.rgb)
+
+
+def prepare_for_ocr(image, scale=3):
+    """Bloomberg draws orange text on black: turn it into black text on
+    white, enlarged, which is what OCR reads best."""
+    from PIL import ImageOps
+
+    gray = ImageOps.grayscale(image)
+    gray = gray.resize((gray.width * scale, gray.height * scale))
+    inverted = ImageOps.invert(gray)
+    # Everything that is not clearly background becomes black text
+    return inverted.point(lambda p: 255 if p > 170 else 0)
+
+
+def ocr_text(image, config):
+    """Text of the image, one line per row of the column."""
+    clean = prepare_for_ocr(image, config.get("ocr_scale", 3))
+    words = []  # (x, y, height, text)
+    if config.get("ocr") == "tesseract":
+        import pytesseract
+
+        if config.get("tesseract_cmd"):
+            pytesseract.pytesseract.tesseract_cmd = config["tesseract_cmd"]
+        data = pytesseract.image_to_data(
+            clean, config="--psm 6", output_type=pytesseract.Output.DICT
+        )
+        for i, text in enumerate(data["text"]):
+            if text.strip():
+                words.append((data["left"][i], data["top"][i],
+                              data["height"][i], text.strip()))
+    else:
+        import winocr
+
+        result = winocr.recognize_pil_sync(clean.convert("RGB"), "en")
+        for line in result["lines"]:
+            for word in line["words"]:
+                box = word["bounding_rect"]
+                words.append((box["x"], box["y"], box["height"], word["text"]))
+    return words_to_text(words)
+
+
+def read_holidays_column(config, save_to=None):
+    """OCR of the Holidays/Events column as it is on screen now."""
+    image = grab_region(config["holidays_region"])
+    if save_to:
+        image.save(save_to)
+    return ocr_text(image, config)
