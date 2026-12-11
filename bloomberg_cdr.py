@@ -22,6 +22,9 @@ DEFAULT_CONFIG = {
     "holidays_region": None,  # [left, top, right, bottom]
     # Screenshot: 1 = main monitor, 2 = second monitor..., 0 = all monitors
     "monitor": 1,
+    # Mouse-wheel clicks per scroll step of the holidays list. Small enough
+    # that two consecutive views share at least one row.
+    "scroll_clicks": 3,
     # Seconds to wait after Enter so Bloomberg draws the new country
     "wait_after_enter": 3.0,
     # OCR engine: "windows" (built into Windows 10/11) or "tesseract"
@@ -91,6 +94,24 @@ def select_country(config, bloomberg_code):
 def select_year(config, year):
     """Type the year in the orange year box of CDR."""
     _type_in_box(config["year_box"], str(year), config["wait_after_enter"])
+
+
+def _list_center(config):
+    left, top, right, bottom = config["holidays_region"]
+    return (left + right) // 2, (top + bottom) // 2
+
+
+def scroll_list(config, steps=1):
+    """Scroll the Holidays/Events list: steps > 0 down, < 0 up."""
+    import pyautogui
+
+    pyautogui.moveTo(*_list_center(config))
+    pyautogui.scroll(-steps * config["scroll_clicks"])
+    time.sleep(0.8)
+
+
+def scroll_list_to_top(config):
+    scroll_list(config, steps=-30)
 
 
 # ------------------------------------------------------------------

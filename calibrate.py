@@ -61,6 +61,41 @@ def main():
         print("  " + h.line())
     print("\nRevisa prueba_columna.png: debe verse solo la lista de feriados, "
           "completa y sin cortar letras.")
+    test_scroll(config, holidays)
+
+
+def test_scroll(config, before):
+    """Scroll the list once (use a long country, e.g. ID) and check that the
+    new view shares at least one row with the previous one."""
+    answer = input(
+        "\nPrueba de scroll: pon en CDR un país con lista larga (ej. ID), "
+        "deja la lista arriba de todo y presiona Enter (o escribe 'no'): "
+    ).strip().lower()
+    if answer == "no":
+        return
+    before = parse_holidays(cdr.read_holidays_column(config), date.today().year)
+    cdr.scroll_list(config)
+    after = parse_holidays(
+        cdr.read_holidays_column(config, save_to="prueba_scroll.png"),
+        date.today().year,
+    )
+    cdr.scroll_list_to_top(config)
+    print("Antes: " + ", ".join(h.line() for h in before))
+    print("Después del scroll: " + ", ".join(h.line() for h in after))
+    common = {h.day for h in before} & {h.day for h in after}
+    new = {h.day for h in after} - {h.day for h in before}
+    if not new:
+        print("La lista NO se movió: el scroll con la rueda no funciona ahí "
+              "o la lista ya cabía completa.")
+    elif not common:
+        print(f"Se saltó filas: baja scroll_clicks (ahora "
+              f"{config['scroll_clicks']}).")
+    else:
+        print("Scroll OK: avanza y repite al menos una fila.")
+    clicks = input(f"scroll_clicks [{config['scroll_clicks']}]: ").strip()
+    if clicks:
+        config["scroll_clicks"] = int(clicks)
+        cdr.save_config(config)
 
 
 if __name__ == "__main__":

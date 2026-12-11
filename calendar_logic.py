@@ -197,3 +197,50 @@ def entry_lines(word_code, country_name, holidays):
     if all(h.weekend_name for h in holidays):
         return [header + NOTHING_TO_UPDATE, ""] + lines
     return [header, ""] + lines
+
+
+# ------------------------------------------------------------------
+# Long lists: reading the column page by page while scrolling
+# ------------------------------------------------------------------
+
+def scan_list(read_page, scroll_down, take_shot, year, month, max_pages=12):
+    """Read the whole Holidays/Events column, scrolling when it does not fit.
+
+    read_page()   -> OCR text of the column as it is on screen now
+    scroll_down() -> scroll the column one step
+    take_shot()   -> take a full screenshot, returns its path
+
+    A screenshot is always taken of the first view. After a scroll, another
+    one is taken only if that view shows holidays of the target month that
+    were not visible before. Dates already read are not repeated.
+
+    Returns (holidays, screenshots, warnings).
+    """
+    seen = {}
+    shots = [take_shot()]
+    warnings = []
+    previous_days = set()
+    for page in range(max_pages):
+        if page > 0:
+            scroll_down()
+        found = parse_holidays(read_page(), year)
+        days = {h.day for h in found}
+        new = [h for h in found if h.day not in seen]
+        if page > 0:
+            if not new:
+                break  # end of the list: scrolling shows nothing new
+            if previous_days and not days & previous_days:
+                warnings.append(
+                    "el scroll pudo saltarse filas (no hay fechas en común "
+                    "entre dos vistas); baja scroll_clicks"
+                )
+            if any((h.day.year, h.day.month) == (year, month) for h in new):
+                shots.append(take_shot())
+        for h in new:
+            seen[h.day] = h
+        previous_days = days
+        if any((d.year, d.month) > (year, month) for d in days):
+            break  # the list is in date order: next month already passed
+    else:
+        warnings.append(f"se llegó al máximo de {max_pages} vistas")
+    return [seen[d] for d in sorted(seen)], shots, warnings

@@ -13,6 +13,7 @@ from calendar_logic import (  # noqa: E402
     holidays_in_month,
     next_month,
     parse_holidays,
+    scan_list,
     words_to_text,
 )
 
@@ -111,3 +112,66 @@ def test_country_list():
     codes = {word: bbg for word, bbg, _ in COUNTRIES}
     assert codes["UY"] == "UR" and codes["ZS"] == "SA" and codes["JP"] == "JN"
     assert len({bbg for _, bbg, _ in COUNTRIES}) == 31
+
+
+# ---- scrolling through long lists (e.g. Indonesia) ----
+
+def _fake_screen(pages):
+    """Simulates the column: each scroll moves to the next page (the last
+    one stays when scrolling further)."""
+    state = {"page": 0, "shots": []}
+
+    def read_page():
+        return pages[state["page"]]
+
+    def scroll_down():
+        state["page"] = min(state["page"] + 1, len(pages) - 1)
+
+    def take_shot():
+        state["shots"].append(state["page"])
+        return f"shot{state['page']}.png"
+
+    return state, read_page, scroll_down, take_shot
+
+
+INDONESIA = [
+    "Jan 1 New Year's Day\nFeb 17 Lunar New Year\nMar 20 Idul Fitri\n"
+    "Mar 21 Idul Fitri\nMay 1 Labour Day",
+    "Mar 21 Idul Fitri\nMay 1 Labour Day\nMay 14 Ascension\n"
+    "Jun 1 Pancasila Day\nAug 17 Independence Day",
+    "Aug 17 Independence Day\nDec 24 Christmas Eve\nDec 25 Christmas Day",
+]
+
+
+def test_scan_list_scrolls_until_the_end_without_duplicates():
+    state, read, scroll, shot = _fake_screen(INDONESIA)
+    holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 12)
+    assert len(holidays) == 10  # repeated rows between views counted once
+    assert [h.line() for h in holidays_in_month(holidays, 2026, 12)] == [
+        "Dec 24 Christmas Eve", "Dec 25 Christmas Day",
+    ]
+    # first view + the view where the December dates appeared
+    assert state["shots"] == [0, 2]
+    assert warnings == []
+
+
+def test_scan_list_no_extra_shot_when_month_is_on_first_view():
+    state, read, scroll, shot = _fake_screen(INDONESIA)
+    holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 3)
+    assert [h.day.day for h in holidays_in_month(holidays, 2026, 3)] == [20, 21]
+    assert state["shots"] == [0]
+    assert state["page"] == 0  # May already visible: no need to scroll
+
+
+def test_scan_list_short_list_scrolls_once_and_stops():
+    state, read, scroll, shot = _fake_screen([URUGUAY_2026])
+    holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 12)
+    assert len(holidays) == 6 and shots == ["shot0.png"] and warnings == []
+
+
+def test_scan_list_warns_when_scroll_skips_rows():
+    pages = ["Jan 1 A\nFeb 2 B", "Nov 3 C\nDec 4 D"]
+    state, read, scroll, shot = _fake_screen(pages)
+    holidays, shots, warnings = scan_list(read, scroll, shot, 2026, 12)
+    assert len(holidays) == 4
+    assert warnings and "scroll_clicks" in warnings[0]

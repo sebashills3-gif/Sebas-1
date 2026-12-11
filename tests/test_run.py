@@ -41,6 +41,8 @@ def test_run_builds_folder_and_word(tmp_path, monkeypatch):
         return path
 
     monkeypatch.setattr(cdr, "full_screenshot", fake_shot)
+    monkeypatch.setattr(cdr, "scroll_list", lambda config, steps=1: None)
+    monkeypatch.setattr(cdr, "scroll_list_to_top", lambda config: None)
     monkeypatch.setattr(cdr, "read_holidays_column",
                         lambda config, save_to=None: FAKE_COLUMNS[state["code"]])
 

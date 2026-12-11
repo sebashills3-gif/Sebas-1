@@ -22,6 +22,7 @@ from calendar_logic import (
     holidays_in_month,
     next_month,
     parse_holidays,
+    scan_list,
 )
 
 
@@ -42,12 +43,13 @@ def pick_countries(selection):
     return chosen
 
 
-def add_entry(doc, lines, screenshot):
+def add_entry(doc, lines, screenshots):
     from docx.shared import Inches
 
     for line in lines:
         doc.add_paragraph(line)
-    doc.add_picture(str(screenshot), width=Inches(6.5))
+    for shot in screenshots:
+        doc.add_picture(str(shot), width=Inches(6.5))
     doc.add_paragraph("")
 
 
@@ -77,15 +79,23 @@ def run(today, countries, start_delay):
         if year != date.today().year:
             cdr.select_year(config, year)
 
-        shot = cdr.full_screenshot(config, shots_dir / f"{word_code}.png")
-        text = cdr.read_holidays_column(
-            config, save_to=shots_dir / f"{word_code}_columna.png"
+        shot_number = iter(range(1, 100))
+        all_year, shots, warnings = scan_list(
+            read_page=lambda: cdr.read_holidays_column(
+                config, save_to=shots_dir / f"{word_code}_columna.png"
+            ),
+            scroll_down=lambda: cdr.scroll_list(config),
+            take_shot=lambda: cdr.full_screenshot(
+                config, shots_dir / f"{word_code}_{next(shot_number)}.png"
+            ),
+            year=year,
+            month=month,
         )
-        all_year = parse_holidays(text, year)
+        cdr.scroll_list_to_top(config)
         found = holidays_in_month(all_year, year, month)
 
         lines = entry_lines(word_code, name, found)
-        add_entry(doc, lines, shot)
+        add_entry(doc, lines, shots)
         doc.save(doc_path)  # saved after every country: nothing is lost
 
         summary.append(f"{word_code} ({bbg_code}): " + (
@@ -93,12 +103,12 @@ def run(today, countries, start_delay):
         ))
         if not all_year:
             # Every country has some holiday in the year: OCR read nothing.
-            to_review.append(word_code)
+            warnings.append("el OCR no leyó ninguna fecha del año")
+        to_review += [f"{word_code}: {w}" for w in warnings]
 
     print("\n".join(["", "Resumen:"] + summary))
     if to_review:
-        print("\nREVISAR (el OCR no leyó ninguna fecha del año): "
-              + ", ".join(to_review))
+        print("\nREVISAR:\n  " + "\n  ".join(to_review))
     print(f"\nListo: {doc_path}")
 
 

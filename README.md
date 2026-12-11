@@ -17,6 +17,12 @@ Dec 25 Christmas Day
 - Si **todos** los feriados del mes caen en fin de semana, el encabezado dice
   `Nothing to update` y abajo se listan igual con Saturday/Sunday.
 
+Si la lista no cabe en pantalla (ej. Indonesia), baja con la rueda del mouse
+hasta pasar el mes siguiente y junta todo sin repetir fechas. En el Word va
+la captura de la vista inicial y, si las fechas del mes siguiente aparecieron
+solo después de bajar, también la captura en esa posición. Al terminar
+regresa la lista arriba.
+
 También guarda en `capturas/` cada captura y el recorte de la columna que
 leyó el OCR, por si hay que revisar algo.
 
@@ -42,6 +48,9 @@ Alternativa: instalar Tesseract y poner `"ocr": "tesseract"` en
    de feriados, y presionas Enter en la consola.
 3. Al final hace una prueba de OCR y guarda `prueba_columna.png`: debe verse
    solo la lista de feriados, completa.
+4. Luego prueba el scroll: pon un país con lista larga (ej. `ID`) y presiona
+   Enter. Te dice si la lista avanzó y si repitió al menos una fila (si se
+   salta filas, baja `scroll_clicks`).
 
 Repite la calibración si cambias resolución, escala de Windows o mueves el
 panel de Bloomberg.
