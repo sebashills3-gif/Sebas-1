@@ -97,6 +97,6 @@ def test_year_is_changed_only_once(tmp_path, monkeypatch):
 
 
 def test_pick_countries_accepts_both_codes():
-    assert [c[0] for c in cu.pick_countries("ur, ZS")] == ["ZS", "UY"]
+    assert [c[0] for c in cu.pick_countries("ur, ZA")] == ["ZA", "UY"]
     with pytest.raises(SystemExit):
         cu.pick_countries("XX")

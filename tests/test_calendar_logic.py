@@ -110,7 +110,7 @@ def test_entry_only_weekend_is_nothing_to_update():
 def test_country_list():
     assert len(COUNTRIES) == 31
     codes = {word: bbg for word, bbg, _ in COUNTRIES}
-    assert codes["UY"] == "UR" and codes["ZS"] == "SA" and codes["JP"] == "JN"
+    assert codes["UY"] == "UR" and codes["ZA"] == "SA" and codes["JP"] == "JN"
     assert len({bbg for _, bbg, _ in COUNTRIES}) == 31
 
 

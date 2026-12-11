@@ -38,7 +38,7 @@ COUNTRIES = [
     ("RU", "RU", "Russia"),
     ("SG", "SI", "Singapore"),
     ("SK", "SO", "Slovakia"),
-    ("ZS", "SA", "South Africa"),
+    ("ZA", "SA", "South Africa"),
     ("ES", "SP", "Spain"),
     ("LK", "SL", "Sri Lanka"),
     ("TH", "TH", "Thailand"),
