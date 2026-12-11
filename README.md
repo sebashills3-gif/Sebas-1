@@ -24,6 +24,11 @@ la captura de la vista inicial y, si las fechas del mes siguiente aparecieron
 solo después de bajar, también la captura en esa posición. Al terminar
 regresa la lista arriba.
 
+Al mismo tiempo genera `Calendar Update <Mes corto> <año>.csv` en la misma
+carpeta, como el "CSV (MS-DOS)" de Excel: columnas `Entity` (vacía), `Code`
+(código del Word), `Date` (mmddyy) y `Description` (nombre del feriado). Solo
+van los feriados que caen entre lunes y viernes.
+
 También guarda en `capturas/` cada captura y lo que leyó de la lista
 (`XX_lista_N.txt` con el texto copiado, o `.png` si usó OCR), por si hay que
 revisar algo.

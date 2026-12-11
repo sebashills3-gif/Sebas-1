@@ -7,6 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from calendar_logic import (  # noqa: E402
     COUNTRIES,
     Holiday,
+    csv_name,
+    csv_rows,
     document_name,
     entry_lines,
     folder_name,
@@ -15,6 +17,7 @@ from calendar_logic import (  # noqa: E402
     parse_holidays,
     scan_list,
     words_to_text,
+    write_csv,
 )
 
 URUGUAY_2026 = """Date Holiday Name
@@ -186,3 +189,31 @@ def test_parse_clipboard_text_with_tabs_and_windows_line_ends():
         "Jan 6 Epiphany",
         "Apr 25 Liberation Day - Sunday",
     ]
+
+
+# ---- CSV (MS-DOS) ----
+
+def test_csv_rows_skip_weekends_and_use_mmddyy():
+    japan = [
+        Holiday(date(2027, 1, 1), "New Years Day"),      # Friday
+        Holiday(date(2027, 1, 2), "New Years Day"),      # Saturday
+        Holiday(date(2027, 1, 3), "Bank Holiday"),       # Sunday
+        Holiday(date(2027, 1, 11), "Coming-of-age Day"),  # Monday
+    ]
+    assert csv_rows("JP", japan) == [
+        ["", "JP", "010127", "New Years Day"],
+        ["", "JP", "011127", "Coming-of-age Day"],
+    ]
+    assert csv_rows("EG", []) == []
+
+
+def test_write_csv_like_excel_ms_dos(tmp_path):
+    path = tmp_path / csv_name(date(2026, 12, 11))
+    assert path.name == "Calendar Update Dec 2026.csv"
+    write_csv(path, [["", "BR", "010127", "New Years Day"],
+                     ["", "MX", "020127", "Day, with comma"]])
+    assert path.read_bytes() == (
+        b"Entity,Code,Date,Description\r\n"
+        b",BR,010127,New Years Day\r\n"
+        b',MX,020127,"Day, with comma"\r\n'
+    )

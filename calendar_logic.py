@@ -248,3 +248,36 @@ def scan_list(read_page, scroll_down, take_shot, year, month, max_pages=12):
     else:
         warnings.append(f"se llegó al máximo de {max_pages} vistas")
     return [seen[d] for d in sorted(seen)], shots, warnings
+
+
+# ------------------------------------------------------------------
+# CSV (MS-DOS) for the upload: Entity, Code, Date, Description
+# ------------------------------------------------------------------
+
+CSV_HEADER = ["Entity", "Code", "Date", "Description"]
+
+
+def csv_name(today):
+    """'Calendar Update Nov 2026.csv' (same name as the Word)."""
+    return document_name(today)[: -len(".docx")] + ".csv"
+
+
+def csv_rows(word_code, holidays):
+    """One row per holiday on a weekday: ['', 'BR', '010127', 'New Year's
+    Day']. Entity stays empty; weekend holidays are left out."""
+    return [
+        ["", word_code, h.day.strftime("%m%d%y"), h.name]
+        for h in holidays
+        if not h.weekend_name
+    ]
+
+
+def write_csv(path, rows):
+    """Like Excel's 'CSV (MS-DOS)': commas, CRLF, OEM (cp437) encoding.
+    Fields with commas or quotes are quoted."""
+    import csv
+
+    with open(path, "w", newline="", encoding="cp437", errors="replace") as f:
+        writer = csv.writer(f, lineterminator="\r\n")
+        writer.writerow(CSV_HEADER)
+        writer.writerows(rows)

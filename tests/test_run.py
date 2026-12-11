@@ -59,6 +59,12 @@ def test_run_builds_folder_and_word(tmp_path, monkeypatch):
         "Uruguay - Holiday code UY - ",
         "Dec 25 Christmas Day",
     ]
+    csv_text = (doc_path.with_suffix(".csv")).read_bytes().decode("cp437")
+    assert csv_text == (
+        "Entity,Code,Date,Description\r\n"
+        ",CZ,122526,Christmas Day\r\n"   # Dec 26 is Saturday: left out
+        ",UY,122526,Christmas Day\r\n"
+    )
     document = docx.Document(doc_path)
     assert len(document.inline_shapes) == 3
     # one country per page: a page break before every country but the first

@@ -16,6 +16,8 @@ import bloomberg_cdr as cdr
 from calendar_logic import (
     COUNTRIES,
     SHORT_MONTHS,
+    csv_name,
+    csv_rows,
     document_name,
     entry_lines,
     folder_name,
@@ -23,6 +25,7 @@ from calendar_logic import (
     next_month,
     parse_holidays,
     scan_list,
+    write_csv,
 )
 
 
@@ -68,6 +71,7 @@ def run(today, countries, start_delay):
     shots_dir = out_dir / "capturas"
     shots_dir.mkdir(parents=True, exist_ok=True)
     doc_path = out_dir / document_name(today)
+    csv_path = out_dir / csv_name(today)
 
     print(f"Feriados de {SHORT_MONTHS[month]} {year} -> {doc_path}")
     print(f"Tienes {start_delay} s para dejar Bloomberg (CDR) al frente.")
@@ -75,7 +79,7 @@ def run(today, countries, start_delay):
     time.sleep(start_delay)
 
     doc = Document()
-    summary, to_review = [], []
+    summary, to_review, rows = [], [], []
     for number, (word_code, bbg_code, name) in enumerate(countries):
         cdr.select_country(config, bbg_code)
         # CDR shows the current year; in December next month is next year.
@@ -102,7 +106,9 @@ def run(today, countries, start_delay):
 
         lines = entry_lines(word_code, name, found)
         add_entry(doc, lines, shots, new_page=number > 0)
+        rows += csv_rows(word_code, found)
         doc.save(doc_path)  # saved after every country: nothing is lost
+        write_csv(csv_path, rows)
 
         summary.append(f"{word_code} ({bbg_code}): " + (
             "; ".join(h.line() for h in found) or "Nothing to update"
@@ -115,7 +121,7 @@ def run(today, countries, start_delay):
     print("\n".join(["", "Resumen:"] + summary))
     if to_review:
         print("\nREVISAR:\n  " + "\n  ".join(to_review))
-    print(f"\nListo: {doc_path}")
+    print(f"\nListo: {doc_path}\n       {csv_path}")
 
 
 def test_ocr(image_path, today):
