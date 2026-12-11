@@ -129,6 +129,20 @@ def full_screenshot(config, path):
     return path
 
 
+def monitor_of_point(xy):
+    """Number (as mss counts them, 1 = first) of the monitor containing the
+    point, or None if it is outside all of them."""
+    import mss
+
+    x, y = xy
+    with mss.mss() as sct:
+        for number, m in enumerate(sct.monitors[1:], start=1):
+            if (m["left"] <= x < m["left"] + m["width"]
+                    and m["top"] <= y < m["top"] + m["height"]):
+                return number
+    return None
+
+
 def grab_region(region):
     """PIL image of a screen region [left, top, right, bottom]."""
     import mss

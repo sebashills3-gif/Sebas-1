@@ -42,9 +42,13 @@ def main():
     )
     config["holidays_region"] = [left, top, right, bottom]
 
+    detected = cdr.monitor_of_point(config["country_box"])
+    if detected:
+        config["monitor"] = detected
     monitor = input(
-        "\nMonitor para la captura completa (1 = principal, 2 = segundo, "
-        f"0 = todos) [{config['monitor']}]: "
+        "\nPantalla que se captura para el Word (la que tiene CDR). "
+        f"Detecté la {config['monitor']}: presiona Enter para usarla, "
+        "o escribe otro número (0 = todas las pantallas juntas): "
     ).strip()
     if monitor:
         config["monitor"] = int(monitor)
