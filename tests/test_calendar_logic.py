@@ -227,3 +227,39 @@ def test_write_csv_excel_text_dates_keeps_leading_zero(tmp_path):
         b"Entity,Code,Date,Description\r\n"
         b',BR,="010127","Day, with comma"\r\n'
     )
+
+
+# ---- waiting for Bloomberg to redraw ----
+
+def _fake_clock(frames):
+    """grab() returns the frames in order, one per 0.1 s poll."""
+    import bloomberg_cdr as cdr
+
+    t = {"now": 0.0, "i": 0}
+
+    def sleep(seconds):
+        t["now"] += seconds
+
+    def grab():
+        frame = frames[min(t["i"], len(frames) - 1)]
+        t["i"] += 1
+        return frame
+
+    def wait(before, timeout=4.0, settle=0.5):
+        ok = cdr.wait_until_stable(grab, before, timeout, settle,
+                                   now=lambda: t["now"], sleep=sleep)
+        return ok, round(t["now"], 1)
+
+    return wait
+
+
+def test_wait_goes_on_once_the_list_changed_and_settled():
+    wait = _fake_clock(["old", "old", "half", "new", "new", "new", "new",
+                        "new", "new", "new"])
+    ok, elapsed = wait("old")
+    assert ok and elapsed < 1.5  # instead of a fixed 3-4 s
+
+
+def test_wait_times_out_if_nothing_changes():
+    wait = _fake_clock(["old"])
+    assert wait("old", timeout=2.0) == (False, 2.0)

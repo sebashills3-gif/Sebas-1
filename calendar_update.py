@@ -65,6 +65,7 @@ def run(today, countries, start_delay, excel_text_dates=False):
     cdr.make_dpi_aware()
     config = cdr.load_config()
     cdr.check_config(config)
+    cdr.setup_speed(config)
 
     year, month = next_month(today)
     out_dir = downloads_folder() / folder_name(today)
@@ -89,19 +90,26 @@ def run(today, countries, start_delay, excel_text_dates=False):
 
         shot_number = iter(range(1, 100))
         read_number = iter(range(1, 100))
+        scrolled = []
+
+        def scroll_down():
+            scrolled.append(True)
+            cdr.scroll_list(config)
+
         all_year, shots, warnings = scan_list(
             read_page=lambda: cdr.read_holidays_column(
                 config,
                 save_to=shots_dir / f"{word_code}_lista_{next(read_number)}",
             ),
-            scroll_down=lambda: cdr.scroll_list(config),
+            scroll_down=scroll_down,
             take_shot=lambda: cdr.full_screenshot(
                 config, shots_dir / f"{word_code}_{next(shot_number)}.png"
             ),
             year=year,
             month=month,
         )
-        cdr.scroll_list_to_top(config)
+        if scrolled:
+            cdr.scroll_list_to_top(config)
         found = holidays_in_month(all_year, year, month)
 
         lines = entry_lines(word_code, name, found)

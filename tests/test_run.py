@@ -43,6 +43,7 @@ def test_run_builds_folder_and_word(tmp_path, monkeypatch):
     monkeypatch.setattr(cdr, "full_screenshot", fake_shot)
     monkeypatch.setattr(cdr, "scroll_list", lambda config, steps=1: None)
     monkeypatch.setattr(cdr, "scroll_list_to_top", lambda config: None)
+    monkeypatch.setattr(cdr, "setup_speed", lambda config: None)
     monkeypatch.setattr(cdr, "read_holidays_column",
                         lambda config, save_to=None: FAKE_COLUMNS[state["code"]])
 
@@ -94,6 +95,7 @@ def test_year_is_changed_only_once(tmp_path, monkeypatch):
         Image.new("RGB", (40, 20)).save(path) or path))
     monkeypatch.setattr(cdr, "scroll_list", lambda config, steps=1: None)
     monkeypatch.setattr(cdr, "scroll_list_to_top", lambda config: None)
+    monkeypatch.setattr(cdr, "setup_speed", lambda config: None)
     monkeypatch.setattr(cdr, "read_holidays_column",
                         lambda config, save_to=None: "Jan 1 New Year's Day")
 

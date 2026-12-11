@@ -25,8 +25,16 @@ DEFAULT_CONFIG = {
     # Mouse-wheel clicks per scroll step of the holidays list. Small enough
     # that two consecutive views share at least one row.
     "scroll_clicks": 3,
-    # Seconds to wait after Enter so Bloomberg draws the new country
-    "wait_after_enter": 3.0,
+    # Waiting for Bloomberg. "change": watch the holidays list and go on as
+    # soon as it has changed and stays still for settle_time seconds (at most
+    # wait_after_enter). "fixed": always wait wait_after_enter seconds.
+    "wait_mode": "change",
+    "wait_after_enter": 4.0,
+    "settle_time": 0.5,
+    # Pause pyautogui makes after each mouse/keyboard action
+    "action_pause": 0.03,
+    # Seconds the mouse takes to drag over the list to select it
+    "drag_time": 0.3,
     # How the list is read: "clipboard" (drag-select the list, Bloomberg
     # copies it) or "ocr". With "clipboard", OCR is still used if nothing
     # gets copied.
@@ -76,28 +84,66 @@ def check_config(config):
 # Typing in Bloomberg
 # ------------------------------------------------------------------
 
-def _type_in_box(xy, text, wait):
+def setup_speed(config):
+    import pyautogui
+
+    pyautogui.PAUSE = config.get("action_pause", 0.03)
+
+
+def wait_until_stable(grab, before, timeout, settle, poll=0.1,
+                      now=time.monotonic, sleep=time.sleep):
+    """Wait until grab() differs from `before` and then stays the same for
+    `settle` seconds. Gives up after `timeout` seconds. Returns True if the
+    screen changed and settled, False on timeout."""
+    start = now()
+    last, last_change = before, None
+    while now() - start < timeout:
+        sleep(poll)
+        current = grab()
+        if current != last:
+            last, last_change = current, now()
+        elif last_change is not None and now() - last_change >= settle:
+            return True
+    return False
+
+
+def _list_fingerprint(config):
+    """Small, fast signature of what the holidays list shows now."""
+    return grab_region(config["holidays_region"]).resize((64, 64)).tobytes()
+
+
+def wait_for_list(config, before):
+    """After an action: wait until the list redraws (or a fixed time)."""
+    if config.get("wait_mode", "change") == "fixed":
+        time.sleep(config["wait_after_enter"])
+        return
+    wait_until_stable(lambda: _list_fingerprint(config), before,
+                      timeout=config["wait_after_enter"],
+                      settle=config.get("settle_time", 0.5))
+
+
+def _type_in_box(config, xy, text):
     """Click a Bloomberg field, erase what it has, type and press Enter."""
     import pyautogui
 
     pyautogui.click(*xy)
-    time.sleep(0.3)
+    time.sleep(0.15)
     pyautogui.press("end")
-    pyautogui.press("backspace", presses=10, interval=0.02)
-    pyautogui.write(text, interval=0.05)
+    pyautogui.press("backspace", presses=10, interval=0.01)
+    pyautogui.write(text, interval=0.02)
+    before = _list_fingerprint(config)
     pyautogui.press("enter")
-    time.sleep(wait)
+    wait_for_list(config, before)
 
 
 def select_country(config, bloomberg_code):
     """Type the country code (e.g. 'UR') in the yellow box of CDR."""
-    _type_in_box(config["country_box"], bloomberg_code,
-                 config["wait_after_enter"])
+    _type_in_box(config, config["country_box"], bloomberg_code)
 
 
 def select_year(config, year):
     """Type the year in the orange year box of CDR."""
-    _type_in_box(config["year_box"], str(year), config["wait_after_enter"])
+    _type_in_box(config, config["year_box"], str(year))
 
 
 def _list_center(config):
@@ -110,8 +156,14 @@ def scroll_list(config, steps=1):
     import pyautogui
 
     pyautogui.moveTo(*_list_center(config))
+    before = _list_fingerprint(config)
     pyautogui.scroll(-steps * config["scroll_clicks"])
-    time.sleep(0.8)
+    if config.get("wait_mode", "change") == "fixed":
+        time.sleep(0.8)
+    else:
+        # A scroll that moves nothing (end of the list) just times out fast
+        wait_until_stable(lambda: _list_fingerprint(config), before,
+                          timeout=1.0, settle=0.2, poll=0.05)
 
 
 def scroll_list_to_top(config):
@@ -208,16 +260,27 @@ def copy_list_text(config):
     pyperclip.copy("")
     pyautogui.moveTo(left, top)
     pyautogui.mouseDown()
-    pyautogui.moveTo(right, bottom, duration=0.6)
+    pyautogui.moveTo(right, bottom, duration=config.get("drag_time", 0.3))
     pyautogui.mouseUp()
-    time.sleep(0.6)
-    text = pyperclip.paste() or ""
+    text = _wait_clipboard(pyperclip, 1.0)
     if not text.strip():
         # Some setups need an explicit copy of the selection
         pyautogui.hotkey("ctrl", "c")
-        time.sleep(0.6)
-        text = pyperclip.paste() or ""
+        text = _wait_clipboard(pyperclip, 1.0)
     return text
+
+
+def _wait_clipboard(pyperclip, timeout):
+    """Text copied to the clipboard, checking often instead of a fixed wait.
+    Gives a moment more once something arrives so it is complete."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        text = pyperclip.paste() or ""
+        if text.strip():
+            time.sleep(0.1)
+            return pyperclip.paste() or text
+        time.sleep(0.05)
+    return ""
 
 
 def read_holidays_column(config, save_to=None):

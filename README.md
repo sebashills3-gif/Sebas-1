@@ -86,6 +86,15 @@ Opciones:
 Si en diciembre el mes siguiente es enero del año próximo, el script escribe
 el año nuevo en el cuadro del año de CDR antes de leer la lista.
 
+## Velocidad
+
+Por defecto no espera tiempos fijos: después de escribir el país mira la
+lista y sigue en cuanto Bloomberg la redibuja y se queda quieta
+`settle_time` segundos (máximo `wait_after_enter`). Si alguna vez lee la
+lista del país anterior o una lista incompleta, sube `settle_time` (ej. 1.0)
+en `calendar_config.json`, o pon `"wait_mode": "fixed"` para volver a esperar
+siempre `wait_after_enter` segundos.
+
 ## Archivos
 
 - `calendar_logic.py`: lista de países, fechas, nombres, lectura del texto
