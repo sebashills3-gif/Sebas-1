@@ -296,6 +296,14 @@ def nsex02_fields_zero_coupon(d):
     return fields
 
 
+def nsex02_fields_bills(d):
+    """Like 5/80, but the series is not entered. Unlike the 5/85 there is no
+    sort suffix up front (it is only entered if IMPACT asks for it)."""
+    fields = nsex02_fields(d)
+    fields["ici_description2"] = None
+    return fields
+
+
 def nsex03_fields_zero_coupon(d):
     """Like 5/80, but both dates come from ISSUE_DT and the first coupon
     date, call date, call price, series flags and coupon frequency are not
@@ -347,13 +355,12 @@ IMPACT_CONFIG = {
         on_duplicate_name=grow_zero_coupon_name,
     ),
     "8/04": ImpactConfig(market="8", instrument="04"),
-    # EGP 2/03: filled like 5/85, but nothing is entered in NSEX05.
+    # EGP 2/03: filled like 5/85 but without the sort suffix and without the
+    # zeros in the name (it is not an HSBC bond), and nothing in NSEX05.
     "EGP 2/03": ImpactConfig(
         market="2", instrument="03", currency="EGP", fills_nsex05=False,
-        nsex02=nsex02_fields_zero_coupon,
+        nsex02=nsex02_fields_bills,
         nsex03=nsex03_fields_zero_coupon,
-        prepare=prepare_zero_coupon,
-        on_duplicate_name=grow_zero_coupon_name,
     ),
     "EUR 3/01": ImpactConfig(
         market="3", instrument="01", currency="EUR", fills_nsex05=False
