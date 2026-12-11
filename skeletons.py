@@ -25,6 +25,7 @@ from pathlib import Path
 # ============================================================
 
 IS_UNIT_TRADED = 4
+INDUSTRY_GROUP = 5
 CPN_TYP = 6
 CRNCY = 7
 MARKET_SECTOR_DES = 12
@@ -46,6 +47,7 @@ SINKABLE = 56
 # changes).
 EXPECTED_MNEMONICS = {
     IS_UNIT_TRADED: "IS_UNIT_TRADED",
+    INDUSTRY_GROUP: "INDUSTRY_GROUP",
     CPN_TYP: "CPN_TYP",
     CRNCY: "CRNCY",
     MARKET_SECTOR_DES: "MARKET_SECTOR_DES",
@@ -441,6 +443,18 @@ _ZERO_COUPON_CRITERIA = {
     SECURITY_DES: Contains("HSBC"),
 }
 
+# EGP 2/03: Egyptian domestic treasury bills (zero coupon). Every condition
+# must be met; no exclusions of its own.
+_EGP_BILLS_CRITERIA = {
+    IS_UNIT_TRADED: "N",
+    INDUSTRY_GROUP: "Sovereign",
+    CPN_TYP: "ZERO COUPON",
+    CRNCY: "EGP",
+    SECURITY_TYP: "DOMESTIC",
+    COLLAT_TYP: "BILLS",
+    MARKET_SECTOR_DES: "Govt",
+}
+
 SKELETONS = [
     _fixed_rate_skeleton(
         "5/80", "Corp", "USD", _FIXED_RATE_EXCLUSIONS,
@@ -455,6 +469,11 @@ SKELETONS = [
     Skeleton(
         name="5/85",
         criteria=_ZERO_COUPON_CRITERIA,
+        transformations=[],
+    ),
+    Skeleton(
+        name="EGP 2/03",
+        criteria=_EGP_BILLS_CRITERIA,
         transformations=[],
     ),
     # 8/04: same as 5/80 but for government bonds (Govt instead of Corp) and

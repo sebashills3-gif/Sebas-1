@@ -1,5 +1,6 @@
 """Creation of securities in IMPACT (screens NSEX02 to NSEX05) for the
-skeletons listed in IMPACT_CONFIG (5/80, 5/85, EUR 3/01 and 8/04).
+skeletons listed in IMPACT_CONFIG (5/80, 5/85, EUR 3/01, EGP 2/03 and
+8/04).
 
 For each security: navigate with changeProgram (the first time), choose the
 market and instrument of its skeleton, fill the screens with the already
@@ -346,6 +347,14 @@ IMPACT_CONFIG = {
         on_duplicate_name=grow_zero_coupon_name,
     ),
     "8/04": ImpactConfig(market="8", instrument="04"),
+    # EGP 2/03: filled like 5/85, but nothing is entered in NSEX05.
+    "EGP 2/03": ImpactConfig(
+        market="2", instrument="03", currency="EGP", fills_nsex05=False,
+        nsex02=nsex02_fields_zero_coupon,
+        nsex03=nsex03_fields_zero_coupon,
+        prepare=prepare_zero_coupon,
+        on_duplicate_name=grow_zero_coupon_name,
+    ),
     "EUR 3/01": ImpactConfig(
         market="3", instrument="01", currency="EUR", fills_nsex05=False
     ),
@@ -843,7 +852,7 @@ def _label(sec):
 
 def process_securities_in_impact(page, securities, auto_save=False):
     """Create in IMPACT the securities of the skeletons in IMPACT_CONFIG
-    (5/80, 5/85, EUR 3/01 and 8/04), one by one.
+    (5/80, 5/85, EUR 3/01, EGP 2/03 and 8/04), one by one.
 
     By default it leaves each one ready on NSEX05 and waits for the person
     to save it by hand. With `auto_save` it presses Enter to save it (NSEX05
