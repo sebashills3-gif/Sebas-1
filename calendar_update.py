@@ -43,14 +43,17 @@ def pick_countries(selection):
     return chosen
 
 
-def add_entry(doc, lines, screenshots):
+def add_entry(doc, lines, screenshots, new_page=False):
+    """One country: its lines and screenshots. Every country after the
+    first starts on a new page (no blank page is left at the end)."""
     from docx.shared import Inches
 
+    if new_page:
+        doc.add_page_break()
     for line in lines:
         doc.add_paragraph(line)
     for shot in screenshots:
         doc.add_picture(str(shot), width=Inches(6.5))
-    doc.add_paragraph("")
 
 
 def run(today, countries, start_delay):
@@ -73,10 +76,11 @@ def run(today, countries, start_delay):
 
     doc = Document()
     summary, to_review = [], []
-    for word_code, bbg_code, name in countries:
+    for number, (word_code, bbg_code, name) in enumerate(countries):
         cdr.select_country(config, bbg_code)
         # CDR shows the current year; in December next month is next year.
-        if year != date.today().year:
+        # Once changed, CDR keeps the year for the other countries.
+        if number == 0 and year != date.today().year:
             cdr.select_year(config, year)
 
         shot_number = iter(range(1, 100))
@@ -95,7 +99,7 @@ def run(today, countries, start_delay):
         found = holidays_in_month(all_year, year, month)
 
         lines = entry_lines(word_code, name, found)
-        add_entry(doc, lines, shots)
+        add_entry(doc, lines, shots, new_page=number > 0)
         doc.save(doc_path)  # saved after every country: nothing is lost
 
         summary.append(f"{word_code} ({bbg_code}): " + (

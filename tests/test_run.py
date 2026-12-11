@@ -59,9 +59,41 @@ def test_run_builds_folder_and_word(tmp_path, monkeypatch):
         "Uruguay - Holiday code UY - ",
         "Dec 25 Christmas Day",
     ]
-    assert len(docx.Document(doc_path).inline_shapes) == 3
+    document = docx.Document(doc_path)
+    assert len(document.inline_shapes) == 3
+    # one country per page: a page break before every country but the first
+    xml = document.element.body.xml
+    assert xml.count('w:type="page"') == 2
+    assert document.paragraphs[-1].text == ""  # last one holds the picture
+    assert 'w:type="page"' not in document.paragraphs[-1]._p.xml
     if date.today().year == 2026:
         assert years == []  # December is still this year: no year change
+
+
+def test_year_is_changed_only_once(tmp_path, monkeypatch):
+    """Run in December: next month is next year; CDR keeps the year after
+    the first change, so it is typed only once."""
+    from PIL import Image
+
+    years = []
+    monkeypatch.setattr(cu, "downloads_folder", lambda: tmp_path)
+    monkeypatch.setattr(cdr, "load_config", lambda: {
+        "country_box": [1, 1], "year_box": [1, 1],
+        "holidays_region": [0, 0, 1, 1],
+    })
+    monkeypatch.setattr(cdr, "select_country", lambda config, code: None)
+    monkeypatch.setattr(cdr, "select_year",
+                        lambda config, year: years.append(year))
+    monkeypatch.setattr(cdr, "full_screenshot", lambda config, path: (
+        Image.new("RGB", (40, 20)).save(path) or path))
+    monkeypatch.setattr(cdr, "scroll_list", lambda config, steps=1: None)
+    monkeypatch.setattr(cdr, "scroll_list_to_top", lambda config: None)
+    monkeypatch.setattr(cdr, "read_holidays_column",
+                        lambda config, save_to=None: "Jan 1 New Year's Day")
+
+    next_year = date.today().year + 1
+    cu.run(date(next_year - 1, 12, 4), cu.pick_countries("UY,EG,CZ"), 0)
+    assert years == [next_year]
 
 
 def test_pick_countries_accepts_both_codes():
