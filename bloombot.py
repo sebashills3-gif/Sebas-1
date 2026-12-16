@@ -5,12 +5,20 @@ macro from the "Request Builder" sheet.
 Requires Windows with Excel installed and: pip install pandas openpyxl xlwings
 """
 
+import re
+from pathlib import Path
+
 import pandas as pd
 
 WORKBOOK_NAME = "BLR00441 - GDS BLOOMBOT"
 REQUEST_FILE_SHEET = "Request File"
 REQUEST_BUILDER_SHEET = "Request Builder"
 MACRO_SUBMIT = "creates_req"
+
+# Codes typed in by the user are assumed to belong to this entity (so they
+# are created in IMPACT).
+MANUAL_ENTITY = "HBSI"
+_MANUAL_CODE = re.compile(r"[A-Z0-9*@#]+")
 
 
 def _text(value):
@@ -38,6 +46,41 @@ def label_code(code):
     if len(code) == 12:
         return f"{code} |ISIN|"
     return None
+
+
+def parse_manual_codes(text):
+    """Split what the user typed (separated by spaces, commas, semicolons or
+    new lines) into codes. Returns (codes, rejected): codes are upper-case,
+    without repeats, and 8 or 9 (CUSIP) or 12 (ISIN) characters long."""
+    codes, rejected = [], []
+    for token in re.split(r"[\s,;]+", text or ""):
+        token = token.strip("\"'").upper()
+        if not token:
+            continue
+        valid = _MANUAL_CODE.fullmatch(token) and label_code(token) is not None
+        if not valid:
+            rejected.append(token)
+        elif token not in codes:
+            codes.append(token)
+    return codes, rejected
+
+
+def append_manual_codes(excel_path, codes, columns=None):
+    """Add manual codes as extra rows (entity MANUAL_ENTITY) of the filtered
+    Excel, so they go through BLOOMBOT together with the extracted ones and
+    stay in the evidence folder. Creates the file if it does not exist (then
+    `columns` are its columns)."""
+    path = Path(excel_path)
+    if path.exists():
+        df = pd.read_excel(path, dtype=str)
+    else:
+        df = pd.DataFrame(columns=list(columns or ["Entity", "Cusip", "Name"]))
+
+    rows = pd.DataFrame([
+        {"Entity": MANUAL_ENTITY, "Name": code, "Status": "MANUAL ENTRY"}
+        for code in codes
+    ])
+    pd.concat([df, rows], ignore_index=True).to_excel(path, index=False)
 
 
 def get_codes(excel_path):

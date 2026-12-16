@@ -7,7 +7,11 @@ import pandas as pd
 from playwright.sync_api import sync_playwright
 
 import interaction
-from bloombot import process_and_send
+from bloombot import (
+    append_manual_codes,
+    parse_manual_codes,
+    process_and_send,
+)
 from prestaging import process_gimp
 from genie import click_sanction_check
 from sanctions import process_sanctions
@@ -820,16 +824,74 @@ def ask_auto_save():
     )
 
 
-def full_process(page, auto_save=False):
-    """Extraction, BLOOMBOT, Sanctions and IMPACT."""
+def ask_manual_codes():
+    """Optionally ask for ISINs / CUSIPs to run together with the extracted
+    securities. Returns the list of valid codes (empty if none)."""
+
+    text = interaction.ask_text(
+        "Add ISINs or CUSIPs manually (optional). They are added to the "
+        "securities extracted from the TUR and run together with them. "
+        "Separate them with spaces, commas or new lines."
+    )
+    codes, rejected = parse_manual_codes(text)
+
+    if rejected:
+        print(
+            "Warning: ignored (they are not 8, 9 or 12 characters): "
+            + ", ".join(rejected)
+        )
+    if codes:
+        print(f"{len(codes)} manual code(s) will be added: {', '.join(codes)}")
+
+    return codes
+
+
+def add_manual_codes(filtered_file, manual_codes):
+    """Add the manual codes to the filtered Excel of the run. If nothing was
+    extracted (filtered_file is None) a new folder is created with only the
+    manual codes. Returns the path of the Excel to send to BLOOMBOT."""
+
+    if filtered_file is None:
+        run_timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        folder = Path.cwd() / f"TUR Evidence_{run_timestamp}_MANUAL"
+        folder.mkdir(parents=True, exist_ok=True)
+        interaction.emit("evidence_folder", folder)
+        filtered_file = folder / FILTERED_NAME
+        print("Nothing was extracted: continuing with the manual codes only.")
+
+    append_manual_codes(filtered_file, manual_codes, columns=COLUMNS)
+    return filtered_file
+
+
+def full_process(page, auto_save=False, manual_codes=None):
+    """Extraction, BLOOMBOT, Sanctions and IMPACT. `manual_codes` (ISINs /
+    CUSIPs typed by the user) are added to the extracted securities before
+    BLOOMBOT."""
 
     filtered_file = run_extraction_with_retries(page)
+
+    if manual_codes:
+        filtered_file = add_manual_codes(filtered_file, manual_codes)
 
     if filtered_file is not None:
         bloombot_to_impact(
             filtered_file,
             page,
             auto_save=auto_save,
+        )
+
+
+def full_process_with_manual_codes(page, auto_save=False):
+    """Options 1 and 2 of the menu: ask for optional manual codes, check the
+    table, then run the full process."""
+
+    manual_codes = ask_manual_codes()
+
+    if prepare_table(page):
+        full_process(
+            page,
+            auto_save=auto_save,
+            manual_codes=manual_codes,
         )
 
 
@@ -961,12 +1023,10 @@ def main():
             option = input("Choose an option (1-6): ").strip()
 
             if option == "1":
-                if prepare_table(page):
-                    full_process(page)
+                full_process_with_manual_codes(page)
 
             elif option == "2":
-                if prepare_table(page):
-                    full_process(page, auto_save=True)
+                full_process_with_manual_codes(page, auto_save=True)
 
             elif option == "3":
                 if prepare_table(page):

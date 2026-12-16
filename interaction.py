@@ -45,6 +45,13 @@ class ConsoleHandler:
                     return key
             print("Invalid answer.")
 
+    def ask_text(self, message):
+        """Free text (may span several lines in the window). On the console
+        it is a single line; Enter alone means no text."""
+        print()
+        print(message)
+        return input("> ").strip()
+
     def choose_file(self, title_text, initial_folder):
         """Windows file picker; asks for the path on the console if it is
         not available. Returns a Path, or None if cancelled."""
@@ -107,6 +114,14 @@ def confirm(message, default=False):
     else:
         choices = list(reversed(yes_first))
     return ask_choice(message, choices) == "yes"
+
+
+def ask_text(message):
+    """Ask for free text. Returns the text ('' if the user typed nothing)."""
+    check_cancel()
+    text = _handler.ask_text(message)
+    check_cancel()
+    return (text or "").strip()
 
 
 def choose_file(title_text, initial_folder):

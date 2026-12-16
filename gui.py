@@ -136,6 +136,10 @@ ES = {
         "No se detectó la tabla en Chrome. Ve a la primera página de la tabla y vuelve a comprobar.",
     "Save each security in IMPACT automatically?":
         "¿Guardar automáticamente cada security en IMPACT?",
+    "Add ISINs or CUSIPs manually (optional). They are added to the securities extracted from the TUR and run together with them. Separate them with spaces, commas or new lines.":
+        "Agrega ISINs o CUSIPs a mano (opcional). Se suman a los securities extraídos del TUR y se corren juntos. Sepáralos con espacios, comas o saltos de línea.",
+    "Add and continue": "Agregar y continuar",
+    "No manual codes": "Sin códigos manuales",
     "Continue": "Continuar",
     "Cancel": "Cancelar",
     "Check again": "Comprobar de nuevo",
@@ -229,6 +233,11 @@ class GuiHandler:
     def ask_choice(self, message, choices):
         answer = queue.Queue(1)
         self.events.put(("ask", message, choices, answer))
+        return answer.get()
+
+    def ask_text(self, message):
+        answer = queue.Queue(1)
+        self.events.put(("ask_text", message, answer))
         return answer.get()
 
     def choose_file(self, title_text, initial_folder):
@@ -332,14 +341,10 @@ class PlaywrightBackend:
         import captura_sistema as cs
 
         page = self.page
-        if option in (1, 2, 3):
-            if not cs.prepare_table(page):
-                return
-            if option == 1:
-                cs.full_process(page)
-            elif option == 2:
-                cs.full_process(page, auto_save=True)
-            else:
+        if option in (1, 2):
+            cs.full_process_with_manual_codes(page, auto_save=(option == 2))
+        elif option == 3:
+            if cs.prepare_table(page):
                 cs.extraction_only(page)
         elif option == 4:
             cs.from_bloombot(page)
@@ -665,6 +670,10 @@ class App:
                                        wraplength=560,
                                        font=(FONT_FAMILY, 12))
         self.prompt_message.pack(fill="x", padx=14, pady=(2, 8))
+        self.prompt_text_box = tk.Text(
+            self.prompt_frame, height=4, wrap="word", relief="solid",
+            borderwidth=1, font=(MONO_FAMILY, 10), bg="white", fg=TEXT,
+        )
         self.prompt_buttons = tk.Frame(self.prompt_frame, bg=WARN_BG)
         self.prompt_buttons.pack(fill="x", padx=14, pady=(0, 10))
         self.prompt_frame.bind(
@@ -913,6 +922,7 @@ class App:
     # ---------------- prompts ----------------
 
     def _show_prompt(self, message, choices, answer):
+        self.prompt_text_box.pack_forget()
         self.pending_answer = answer
         self.prompt_message.configure(text=self.tr_prompt(message))
         for child in self.prompt_buttons.winfo_children():
@@ -929,7 +939,38 @@ class App:
         self.prompt_frame.pack(fill="x", pady=(0, 10), before=self.notebook)
         self._attract_attention()
 
+    def _show_text_prompt(self, message, answer):
+        """Prompt with a text box (used to type manual ISINs / CUSIPs)."""
+        self.pending_answer = answer
+        self.prompt_message.configure(text=self.tr_prompt(message))
+        self.prompt_text_box.delete("1.0", "end")
+        self.prompt_text_box.pack(fill="x", padx=14, pady=(0, 8),
+                                  before=self.prompt_buttons)
+        for child in self.prompt_buttons.winfo_children():
+            child.destroy()
+        for position, (label, add) in enumerate((
+            ("Add and continue", True), ("No manual codes", False),
+        )):
+            button = ttk.Button(
+                self.prompt_buttons,
+                style="Primary.TButton" if position == 0 else "Secondary.TButton",
+                text=self.tr(label),
+                command=lambda a=add: self._answer_text(a),
+            )
+            button.pack(side="left", padx=(0, 10))
+        self.prompt_frame.pack(fill="x", pady=(0, 10), before=self.notebook)
+        self.prompt_text_box.focus_set()
+        self._attract_attention()
+
+    def _answer_text(self, add):
+        text = self.prompt_text_box.get("1.0", "end").strip() if add else ""
+        answer, self.pending_answer = self.pending_answer, None
+        self._hide_prompt()
+        if answer is not None:
+            answer.put(text)
+
     def _hide_prompt(self):
+        self.prompt_text_box.pack_forget()
         self.prompt_frame.pack_forget()
 
     def _answer_prompt(self, key):
@@ -1044,6 +1085,8 @@ class App:
                     self._log_line(event[1])
                 elif kind == "ask":
                     self._show_prompt(event[1], event[2], event[3])
+                elif kind == "ask_text":
+                    self._show_text_prompt(event[1], event[2])
                 elif kind == "choose_file":
                     self._choose_file(event[1], event[2], event[3])
                 elif kind == "step":

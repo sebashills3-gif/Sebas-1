@@ -38,6 +38,17 @@ class DemoBackend:
 
     def run_option(self, option):
         if option in (1, 2, 3):
+            manual = []
+            if option in (1, 2):
+                manual = interaction.ask_text(
+                    "Add ISINs or CUSIPs manually (optional). They are added "
+                    "to the securities extracted from the TUR and run "
+                    "together with them. Separate them with spaces, commas "
+                    "or new lines."
+                ).split()
+                if manual:
+                    print(f"{len(manual)} manual code(s) will be added: "
+                          + ", ".join(manual))
             answer = interaction.ask_choice(
                 "Leave Chrome on the first page of the table. "
                 "When it is ready, continue.",
