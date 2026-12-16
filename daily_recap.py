@@ -2,11 +2,12 @@
 
 Every run that sends codes to BLOOMBOT, and every extraction that takes
 screenshots, is recorded in a small log file for the day (Daily Recap/
-daily_log_YYYY-MM-DD.json). The daily recap then:
+daily_log_YYYY-MM-DD.json). The screenshots of an extraction are also copied
+into Daily Recap/screenshots_YYYY-MM-DD/, so the recap does not depend on
+where the evidence folders are later moved to. The daily recap then:
 
 * gathers the HBSI codes of the day (without repeats),
-* puts all the screenshots of the day's evidence folders into one Word
-  document, and
+* puts all the screenshots of the day into one Word document, and
 * lets the caller run all the codes together through BLOOMBOT and the
   Sanctions Check.
 
@@ -15,6 +16,7 @@ The Word document needs: pip install python-docx
 
 import json
 import os
+import shutil
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -42,22 +44,44 @@ def _load(day):
         return {"date": f"{day:%Y-%m-%d}", "runs": []}
 
 
+def _copy_screenshots(folder, when):
+    """Copy the PNGs of an evidence folder into the daily folder. Returns
+    the path of the copy (or None if there was nothing to copy)."""
+    pngs = sorted(Path(folder).glob("*.png"))
+    if not pngs:
+        return None
+    destination = (
+        DAILY_FOLDER / f"screenshots_{when:%Y-%m-%d}"
+        / f"{when:%H-%M-%S}_{Path(folder).name}"
+    )
+    destination.mkdir(parents=True, exist_ok=True)
+    for png in pngs:
+        shutil.copy2(png, destination / png.name)
+    return destination
+
+
 def record_run(kind, folder, codes=(), when=None):
     """Record a run in today's log.
 
-    `kind` is "extraction" (screenshots taken) or "bloombot" (codes sent to
-    BLOOMBOT); `folder` is the evidence folder; `codes` are the raw HBSI
-    codes of the run. A problem writing the log never interrupts the run.
+    `kind` is "extraction" (screenshots taken: they are copied to the daily
+    folder) or "bloombot" (codes sent to BLOOMBOT); `folder` is the evidence
+    folder; `codes` are the raw HBSI codes of the run. A problem writing the
+    log or copying never interrupts the run.
     """
     when = when or datetime.now()
     try:
         data = _load(when.date())
-        data["runs"].append({
+        run = {
             "time": when.strftime("%H:%M:%S"),
             "kind": kind,
             "folder": str(Path(folder).resolve()),
             "codes": list(codes),
-        })
+        }
+        if kind == "extraction":
+            copy = _copy_screenshots(folder, when)
+            if copy is not None:
+                run["screenshots"] = str(copy.resolve())
+        data["runs"].append(run)
         DAILY_FOLDER.mkdir(parents=True, exist_ok=True)
         path = _log_path(when.date())
         temporary = path.with_suffix(".tmp")
@@ -72,12 +96,24 @@ class DaySummary:
     day: date
     runs: list = field(default_factory=list)       # every logged run
     codes: list = field(default_factory=list)      # [(code, first run time)]
-    folders: list = field(default_factory=list)    # [(time, Path, [PNG paths])]
+    folders: list = field(default_factory=list)    # [(time, name, [PNG paths])]
     missing_folders: list = field(default_factory=list)
 
     @property
     def screenshot_count(self):
         return sum(len(pngs) for _, _, pngs in self.folders)
+
+
+def _pngs_of(run):
+    """Screenshots of a run: the copy made in the daily folder if it still
+    exists, otherwise the original evidence folder."""
+    for key in ("screenshots", "folder"):
+        location = Path(run.get(key, ""))
+        if run.get(key) and location.is_dir():
+            pngs = sorted(location.glob("*.png"))
+            if pngs:
+                return pngs
+    return []
 
 
 def collect_day(day=None):
@@ -100,12 +136,13 @@ def collect_day(day=None):
             continue
         seen_folders.add(folder)
 
-        if not folder.is_dir():
-            summary.missing_folders.append(folder)
-            continue
-        pngs = sorted(folder.glob("*.png"))
+        pngs = _pngs_of(run)
         if pngs:
-            summary.folders.append((run["time"], folder, pngs))
+            summary.folders.append((run["time"], folder.name, pngs))
+        elif run["kind"] == "extraction":
+            # screenshots were taken but neither the copy nor the original
+            # folder can be found any more
+            summary.missing_folders.append(folder)
 
     return summary
 
@@ -178,8 +215,8 @@ def build_word_document(path, summary, manual_codes=()):
 
     document.add_heading("Evidence screenshots", level=1)
     included = 0
-    for time, folder, pngs in summary.folders:
-        document.add_heading(f"{folder.name} ({time})", level=2)
+    for time, name, pngs in summary.folders:
+        document.add_heading(f"{name} ({time})", level=2)
         for png in pngs:
             caption = document.add_paragraph()
             run = caption.add_run(png.name)

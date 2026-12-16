@@ -937,7 +937,8 @@ def daily_recap_process(page):
 
     if summary.missing_folders:
         print(
-            "Warning: evidence folders that no longer exist: "
+            "Warning: no screenshots found for these evidence folders "
+            "(moved or deleted before they were copied): "
             + ", ".join(str(f) for f in summary.missing_folders)
         )
 
