@@ -96,6 +96,11 @@ ES = {
     "Securities set up only": "Solo set up de securities",
     "Creates the securities in IMPACT from a GIMP XLS that you choose (assumes HBSI).":
         "Crea los securities en IMPACT a partir de un XLS GIMP que eliges (asume HBSI).",
+    "Daily recap": "Recapitulación diaria",
+    "Word document with today's screenshots, then BLOOMBOT and Sanctions for all of today's HBSI codes (you can add more).":
+        "Documento de Word con las capturas de hoy, luego BLOOMBOT y Sanctions de todos los códigos HBSI de hoy (puedes agregar más).",
+    "Add ISINs or CUSIPs manually (optional). They are added to the securities recorded today and run together with them. Separate them with spaces, commas or new lines.":
+        "Agrega ISINs o CUSIPs a mano (opcional). Se suman a los securities registrados hoy y se corren juntos. Sepáralos con espacios, comas o saltos de línea.",
     "Start": "Iniciar",
     "Choose Excel...": "Elegir Excel...",
     "Extract": "Extracción",
@@ -155,6 +160,10 @@ ES = {
 
 # Questions with a variable part: (pattern, Spanish template).
 ES_PATTERNS = [
+    (
+        re.compile(r"^Daily recap for (.*): (\d+) run\(s\) recorded, (\d+) HBSI code\(s\) from the day and (\d+) manual, (\d+) screenshot\(s\)\. Continue\?$", re.S),
+        "Recapitulación diaria del {0}: {1} corrida(s) registradas, {2} código(s) HBSI del día y {3} manual(es), {4} captura(s). ¿Continuar?",
+    ),
     (
         re.compile(r"^(.*) is ready on NSEX05\. Review it and save it by hand in IMPACT\.$", re.S),
         "{0} está listo en NSEX05. Revísalo y guárdalo a mano en IMPACT.",
@@ -350,6 +359,8 @@ class PlaywrightBackend:
             cs.from_bloombot(page)
         elif option == 5:
             cs.setup_only(page)
+        elif option == 6:
+            cs.daily_recap_process(page)
 
     def close(self, close_chrome):
         if close_chrome:
@@ -393,6 +404,10 @@ CARDS = [
      "Creates the securities in IMPACT from a GIMP XLS that you choose "
      "(assumes HBSI).",
      "Choose Excel..."),
+    (6, "Daily recap",
+     "Word document with today's screenshots, then BLOOMBOT and Sanctions "
+     "for all of today's HBSI codes (you can add more).",
+     "Start"),
 ]
 
 RESULT_COLORS = {

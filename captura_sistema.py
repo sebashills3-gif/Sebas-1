@@ -1,11 +1,12 @@
 from pathlib import Path
-from datetime import datetime
+from datetime import date, datetime
 import shutil
 import time
 
 import pandas as pd
 from playwright.sync_api import sync_playwright
 
+import daily_recap
 import interaction
 from bloombot import (
     append_manual_codes,
@@ -17,7 +18,7 @@ from genie import click_sanction_check
 from sanctions import process_sanctions
 from sanctions_pdf import verify_securities
 from skeletons import process_matrix
-from impact import process_securities_in_impact
+from impact import ENTITIES_TO_CREATE, process_securities_in_impact
 from setup_securities import (
     FILTERED_NAME,
     choose_file,
@@ -588,6 +589,8 @@ def run_extraction(page):
         index=False,
     )
 
+    daily_recap.record_run("extraction", evidence)
+
     # ========================================================
     # SUMMARY
     # ========================================================
@@ -666,6 +669,8 @@ def bloombot_to_impact(
     page,
     evidence_folder=None,
     auto_save=False,
+    create_in_impact=True,
+    record_daily=True,
 ):
     """
     Send the codes of the filtered Excel to BLOOMBOT and, when the macro
@@ -676,7 +681,9 @@ def bloombot_to_impact(
 
     `evidence_folder` is where the GIMP files, Sanctions and reviews are
     saved (by default, the folder of the filtered Excel). With `auto_save`
-    IMPACT saves each security without waiting for the manual review.
+    IMPACT saves each security without waiting for the manual review. With
+    `create_in_impact=False` the flow stops after the Sanctions Check (daily
+    recap). With `record_daily` the HBSI codes are added to the daily log.
     An error here does not interrupt the program.
     """
 
@@ -694,11 +701,21 @@ def bloombot_to_impact(
     if not result:
         return
 
-    quantity, entities = result
+    quantity, entities, plain_codes = result
 
     if evidence_folder is None:
         evidence_folder = Path(filtered_file).parent
     interaction.emit("evidence_folder", evidence_folder)
+
+    if record_daily:
+        daily_recap.record_run(
+            "bloombot",
+            evidence_folder,
+            [
+                code for code, code_entities in zip(plain_codes, entities)
+                if code_entities & ENTITIES_TO_CREATE
+            ],
+        )
 
     interaction.step(
         "prestaging",
@@ -765,6 +782,9 @@ def bloombot_to_impact(
         for sec in securities:
             sec.block_reason = f"the Sanctions Check could not be reviewed: {error}"
 
+    if not create_in_impact:
+        return
+
     try:
         process_securities_in_impact(
             page,
@@ -824,13 +844,14 @@ def ask_auto_save():
     )
 
 
-def ask_manual_codes():
-    """Optionally ask for ISINs / CUSIPs to run together with the extracted
-    securities. Returns the list of valid codes (empty if none)."""
+def ask_manual_codes(target="extracted from the TUR"):
+    """Optionally ask for ISINs / CUSIPs to run together with the securities
+    `target` ("extracted from the TUR" or "recorded today"). Returns the list
+    of valid codes (empty if none)."""
 
     text = interaction.ask_text(
         "Add ISINs or CUSIPs manually (optional). They are added to the "
-        "securities extracted from the TUR and run together with them. "
+        f"securities {target} and run together with them. "
         "Separate them with spaces, commas or new lines."
     )
     codes, rejected = parse_manual_codes(text)
@@ -893,6 +914,77 @@ def full_process_with_manual_codes(page, auto_save=False):
             auto_save=auto_save,
             manual_codes=manual_codes,
         )
+
+
+def daily_recap_process(page):
+    """Daily recap: a Word document with the screenshots of the day, then
+    all the HBSI codes recorded today (plus optional manual ones) through
+    BLOOMBOT and the Sanctions Check."""
+
+    day = date.today()
+    summary = daily_recap.collect_day(day)
+    manual_codes = ask_manual_codes(target="recorded today")
+
+    codes = [code for code, _ in summary.codes]
+    codes += [c for c in manual_codes if c not in codes]
+
+    if not codes:
+        print(
+            "Nothing to recap: no HBSI securities were recorded today and no "
+            "manual codes were added."
+        )
+        return
+
+    if summary.missing_folders:
+        print(
+            "Warning: evidence folders that no longer exist: "
+            + ", ".join(str(f) for f in summary.missing_folders)
+        )
+
+    answer = interaction.ask_choice(
+        f"Daily recap for {day:%d/%m/%Y}: {len(summary.runs)} run(s) "
+        f"recorded, {len(summary.codes)} HBSI code(s) from the day and "
+        f"{len(manual_codes)} manual, {summary.screenshot_count} "
+        "screenshot(s). Continue?",
+        [("go", "Continue", ""), ("cancel", "Cancel", "c")],
+    )
+
+    if answer != "go":
+        print("The daily recap was not started.")
+        return
+
+    folder = daily_recap.new_recap_folder(day)
+    interaction.emit("evidence_folder", folder)
+    print(f"Recap folder: {folder}")
+
+    # 1) Word document with the screenshots
+    interaction.step("extract", "Building the Word document with the screenshots")
+    document_path = folder / f"Daily_Recap_{day:%Y-%m-%d}.docx"
+
+    try:
+        included = daily_recap.build_word_document(
+            document_path, summary, manual_codes
+        )
+        print(f"Word document: {document_path} ({included} screenshot(s)).")
+
+    except Exception as error:
+        print()
+        print(f"Could not create the Word document: {error}")
+        print("The recap continues with BLOOMBOT and the Sanctions Check.")
+
+    # 2) and 3) all the codes through BLOOMBOT, then the Sanctions Check
+    excel_file = folder / FILTERED_NAME
+    append_manual_codes(
+        excel_file, codes, columns=COLUMNS, status="DAILY RECAP"
+    )
+
+    bloombot_to_impact(
+        excel_file,
+        page,
+        evidence_folder=folder,
+        create_in_impact=False,
+        record_daily=False,
+    )
 
 
 def extraction_only(page):
@@ -972,7 +1064,8 @@ def show_menu():
     print("3 - Extraction only: screenshots and filtered Excel files")
     print("4 - From BLOOMBOT: Sanctions and creation (choose the filtered Excel)")
     print("5 - Securities set up in IMPACT only (choose the GIMP XLS; assumes HBSI)")
-    print("6 - Close the process")
+    print("6 - Daily recap: Word document, BLOOMBOT and Sanctions for today's HBSI codes")
+    print("7 - Close the process")
 
 
 # ============================================================
@@ -1020,7 +1113,7 @@ def main():
         while True:
             show_menu()
 
-            option = input("Choose an option (1-6): ").strip()
+            option = input("Choose an option (1-7): ").strip()
 
             if option == "1":
                 full_process_with_manual_codes(page)
@@ -1039,6 +1132,9 @@ def main():
                 setup_only(page)
 
             elif option == "6":
+                daily_recap_process(page)
+
+            elif option == "7":
                 close_chrome = input(
                     "Close Chrome as well? (y/n): "
                 ).strip().lower()
@@ -1061,7 +1157,7 @@ def main():
 
             else:
                 print()
-                print("Invalid option. Choose a number from 1 to 6.")
+                print("Invalid option. Choose a number from 1 to 7.")
 
 
 if __name__ == "__main__":

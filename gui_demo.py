@@ -61,6 +61,8 @@ class DemoBackend:
             if option == 3:
                 return
             self._bloombot_to_impact(auto_save=(option == 2))
+        elif option == 6:
+            self._daily_recap()
         elif option == 4:
             self._choose_and_run(
                 "Choose the filtered Excel (TUR_requests_filtered.xlsx)", True
@@ -69,6 +71,36 @@ class DemoBackend:
             self._choose_and_run(
                 "Choose the BLOOMBOT XLS (GIMP*.xls)", False
             )
+
+    def _daily_recap(self):
+        manual = interaction.ask_text(
+            "Add ISINs or CUSIPs manually (optional). They are added to the "
+            "securities recorded today and run together with them. Separate "
+            "them with spaces, commas or new lines."
+        ).split()
+        answer = interaction.ask_choice(
+            f"Daily recap for 16/12/2026: 3 run(s) recorded, 14 HBSI code(s) "
+            f"from the day and {len(manual)} manual, 22 screenshot(s). "
+            "Continue?",
+            [("go", "Continue", ""), ("cancel", "Cancel", "c")],
+        )
+        if answer != "go":
+            return
+        folder = Path.cwd() / "Daily Recap" / "Recap_demo"
+        interaction.emit("evidence_folder", folder)
+        interaction.step("extract", "Building the Word document with the screenshots")
+        print(f"Word document: {folder / 'Daily_Recap_2026-12-16.docx'} (22 screenshot(s)).")
+        _pause(1.2)
+        interaction.step("bloombot", "Sending the codes to BLOOMBOT")
+        print("14 codes sent to BLOOMBOT - GDS.")
+        _pause(1.0)
+        interaction.step("prestaging", "Waiting for the BLOOMBOT files and filling the PreStaging File")
+        _pause(1.0)
+        interaction.step("sanctions", "Running the Sanctions Check in Genie")
+        print("Clicked 'Perform Sanctions Check'.")
+        _pause(1.0)
+        interaction.step("review", "Reviewing the Sanctions Check PDF")
+        print("Sanctions Check: all 14 securities say PASS.")
 
     def _extraction(self):
         folder = Path.cwd() / "TUR Evidence_demo"

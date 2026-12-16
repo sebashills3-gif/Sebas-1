@@ -65,11 +65,12 @@ def parse_manual_codes(text):
     return codes, rejected
 
 
-def append_manual_codes(excel_path, codes, columns=None):
+def append_manual_codes(excel_path, codes, columns=None,
+                        status="MANUAL ENTRY"):
     """Add manual codes as extra rows (entity MANUAL_ENTITY) of the filtered
     Excel, so they go through BLOOMBOT together with the extracted ones and
     stay in the evidence folder. Creates the file if it does not exist (then
-    `columns` are its columns)."""
+    `columns` are its columns). `status` is written in the Status column."""
     path = Path(excel_path)
     if path.exists():
         df = pd.read_excel(path, dtype=str)
@@ -77,7 +78,7 @@ def append_manual_codes(excel_path, codes, columns=None):
         df = pd.DataFrame(columns=list(columns or ["Entity", "Cusip", "Name"]))
 
     rows = pd.DataFrame([
-        {"Entity": MANUAL_ENTITY, "Name": code, "Status": "MANUAL ENTRY"}
+        {"Entity": MANUAL_ENTITY, "Name": code, "Status": status}
         for code in codes
     ])
     pd.concat([df, rows], ignore_index=True).to_excel(path, index=False)
@@ -202,7 +203,8 @@ def process_and_send(excel_path, macro=MACRO_SUBMIT):
     """Full flow starting from the Excel produced by the extraction.
 
     Returns (how many codes were sent, entities of each one in the XLS
-    column order), or None if nothing was sent.
+    column order, the plain codes without their |CUSIP| / |ISIN| label), or
+    None if nothing was sent.
     """
     codes, skipped, entities = get_codes(excel_path)
 
@@ -214,4 +216,4 @@ def process_and_send(excel_path, macro=MACRO_SUBMIT):
 
     paste_and_submit(codes, macro=macro)
     print(f"{len(codes)} codes sent to {WORKBOOK_NAME}.")
-    return len(codes), entities
+    return len(codes), entities, [c.rsplit(" |", 1)[0] for c in codes]
