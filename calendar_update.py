@@ -80,13 +80,29 @@ def run(today, countries, start_delay, excel_text_dates=False):
     time.sleep(start_delay)
 
     doc = Document()
-    summary, to_review, rows = [], [], []
+    summary, to_review, rows, unchecked = [], [], [], []
     for number, (word_code, bbg_code, name) in enumerate(countries):
-        cdr.select_country(config, bbg_code)
+        shown = cdr.select_country(config, bbg_code)
         # CDR shows the current year; in December next month is next year.
         # Once changed, CDR keeps the year for the other countries.
         if number == 0 and year != date.today().year:
             cdr.select_year(config, year)
+
+        if shown is None:
+            unchecked.append(word_code)
+        elif shown != bbg_code:
+            # Another country is on screen: its holidays must not be used.
+            problem = f"CDR quedó en {shown}, no en {bbg_code}"
+            shot = cdr.full_screenshot(config, shots_dir / f"{word_code}_1.png")
+            add_entry(doc, [f"{name} - Holiday code {word_code} - "
+                            f"REVISAR: {problem}"],
+                      [shot], new_page=number > 0)
+            doc.save(doc_path)
+            write_csv(csv_path, rows, excel_text_dates)
+            summary.append(f"{word_code} ({bbg_code}): SIN LEER")
+            to_review.append(f"{word_code}: {problem}; hazlo a mano "
+                             "(no está en el CSV)")
+            continue
 
         shot_number = iter(range(1, 100))
         read_number = iter(range(1, 100))
@@ -126,6 +142,9 @@ def run(today, countries, start_delay, excel_text_dates=False):
             warnings.append("el OCR no leyó ninguna fecha del año")
         to_review += [f"{word_code}: {w}" for w in warnings]
 
+    if unchecked:
+        to_review.append("no pude comprobar el país en CDR; compara el código "
+                         "en las capturas de: " + ", ".join(unchecked))
     print("\n".join(["", "Resumen:"] + summary))
     if to_review:
         print("\nREVISAR:\n  " + "\n  ".join(to_review))

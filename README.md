@@ -86,6 +86,24 @@ Opciones:
 Si en diciembre el mes siguiente es enero del año próximo, el script escribe
 el año nuevo en el cuadro del año de CDR antes de leer la lista.
 
+## Comprobación del país
+
+Después de escribir cada código, el script copia lo que quedó en el cuadro
+amarillo. Si CDR muestra otro país (ej. `SE` en vez de `SI`), lo escribe de
+nuevo más despacio, hasta `country_attempts` veces (3). Si aun así no queda:
+
+- en el Word sale `REVISAR: CDR quedó en SE, no en SI` con la captura,
+- no se agrega nada de ese país al CSV, y
+- aparece en `REVISAR` al final de la corrida.
+
+Si no logra copiar el cuadro, sigue normal y al final lista los países que
+hay que comparar a ojo en las capturas. Para escribir más lento desde el
+primer intento, sube `key_interval` y `wait_before_enter` en
+`calendar_config.json`.
+
+En CDR se escribe el código de Bloomberg (`PD`, `SI`, `SO`); en el Word y el
+CSV va el código del Word (`PL`, `SG`, `SK`).
+
 ## Velocidad
 
 Por defecto no espera tiempos fijos: después de escribir el país mira la

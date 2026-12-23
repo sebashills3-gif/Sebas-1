@@ -114,6 +114,7 @@ def test_country_list():
     assert len(COUNTRIES) == 31
     codes = {word: bbg for word, bbg, _ in COUNTRIES}
     assert codes["UY"] == "UR" and codes["ZA"] == "SA" and codes["JP"] == "JN"
+    assert (codes["PL"], codes["SG"], codes["SK"]) == ("PD", "SI", "SO")
     assert len({bbg for _, bbg, _ in COUNTRIES}) == 31
 
 

@@ -7,6 +7,7 @@ Bloomberg panel is). Windows only.
 """
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -31,6 +32,12 @@ DEFAULT_CONFIG = {
     "wait_mode": "change",
     "wait_after_enter": 4.0,
     "settle_time": 0.5,
+    # Typing in the CDR boxes: seconds between keys, and between the last key
+    # and Enter, so Bloomberg's suggestions catch up with what was typed.
+    "key_interval": 0.1,
+    "wait_before_enter": 0.5,
+    # Times the country is typed (slower each time) if CDR shows another one
+    "country_attempts": 3,
     # Pause pyautogui makes after each mouse/keyboard action
     "action_pause": 0.03,
     # Seconds the mouse takes to drag over the list to select it
@@ -122,23 +129,52 @@ def wait_for_list(config, before):
                       settle=config.get("settle_time", 0.5))
 
 
-def _type_in_box(config, xy, text):
-    """Click a Bloomberg field, erase what it has, type and press Enter."""
+def _type_in_box(config, xy, text, slowness=1):
+    """Click a Bloomberg field, erase what it has, type and press Enter.
+    `slowness` multiplies the typing pauses."""
     import pyautogui
 
     pyautogui.click(*xy)
     time.sleep(0.15)
     pyautogui.press("end")
     pyautogui.press("backspace", presses=10, interval=0.01)
-    pyautogui.write(text, interval=0.02)
+    pyautogui.write(text, interval=config.get("key_interval", 0.1) * slowness)
+    time.sleep(config.get("wait_before_enter", 0.5) * slowness)
     before = _list_fingerprint(config)
     pyautogui.press("enter")
     wait_for_list(config, before)
 
 
 def select_country(config, bloomberg_code):
-    """Type the country code (e.g. 'UR') in the yellow box of CDR."""
-    _type_in_box(config, config["country_box"], bloomberg_code)
+    """Type the country code (e.g. 'UR') in the yellow box of CDR and check
+    that CDR kept it; if it shows another code, type it again more slowly.
+
+    Returns the code CDR shows at the end (it may still be a wrong one), or
+    None if the box could not be read.
+    """
+    shown = None
+    for attempt in range(1, config.get("country_attempts", 3) + 1):
+        _type_in_box(config, config["country_box"], bloomberg_code,
+                     slowness=attempt)
+        shown = read_country_box(config)
+        if shown is None or shown == bloomberg_code:
+            break
+        print(f"  (escribí {bloomberg_code} y CDR muestra {shown})")
+    return shown
+
+
+def read_country_box(config):
+    """Two-letter code the yellow box shows now, or None if what was copied
+    is not a code."""
+    import pyautogui
+    import pyperclip
+
+    pyperclip.copy("")
+    pyautogui.doubleClick(*config["country_box"])
+    pyautogui.hotkey("ctrl", "c")
+    text = _wait_clipboard(pyperclip, 1.0).strip().upper()
+    pyautogui.press("end")  # no highlighted code in the screenshot
+    return text if re.fullmatch(r"[A-Z]{2}", text) else None
 
 
 def select_year(config, year):

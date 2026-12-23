@@ -108,3 +108,83 @@ def test_pick_countries_accepts_both_codes():
     assert [c[0] for c in cu.pick_countries("ur, ZA")] == ["ZA", "UY"]
     with pytest.raises(SystemExit):
         cu.pick_countries("XX")
+
+
+def _fake_run(tmp_path, monkeypatch, shown):
+    """Run Poland, Singapore and Slovakia; `shown` maps the code typed to the
+    one CDR ends up showing. Returns (Word texts, CSV text)."""
+    from PIL import Image
+
+    monkeypatch.setattr(cu, "downloads_folder", lambda: tmp_path)
+    monkeypatch.setattr(cdr, "load_config", lambda: {
+        "country_box": [1, 1], "year_box": [1, 1],
+        "holidays_region": [0, 0, 1, 1],
+    })
+    monkeypatch.setattr(cdr, "select_country",
+                        lambda config, code: shown.get(code, code))
+    monkeypatch.setattr(cdr, "select_year", lambda config, year: None)
+    monkeypatch.setattr(cdr, "full_screenshot", lambda config, path: (
+        Image.new("RGB", (40, 20)).save(path) or path))
+    monkeypatch.setattr(cdr, "scroll_list", lambda config, steps=1: None)
+    monkeypatch.setattr(cdr, "scroll_list_to_top", lambda config: None)
+    monkeypatch.setattr(cdr, "setup_speed", lambda config: None)
+    monkeypatch.setattr(cdr, "read_holidays_column",
+                        lambda config, save_to=None: "Jan 1 New Year's Day")
+    cu.run(date(2026, 12, 4), cu.pick_countries("PD,SI,SO"), 0)
+    base = tmp_path / "Calendar Update Diciembre" / "Calendar Update Dec 2026"
+    texts = [p.text for p in docx.Document(f"{base}.docx").paragraphs if p.text]
+    return texts, Path(f"{base}.csv").read_bytes().decode("cp437")
+
+
+def test_csv_uses_word_codes(tmp_path, monkeypatch):
+    _, csv_text = _fake_run(tmp_path, monkeypatch, {})
+    assert csv_text.splitlines()[1:] == [
+        ",PL,010127,New Year's Day",
+        ",SG,010127,New Year's Day",
+        ",SK,010127,New Year's Day",
+    ]
+
+
+def test_wrong_country_is_flagged_and_left_out(tmp_path, monkeypatch, capsys):
+    texts, csv_text = _fake_run(tmp_path, monkeypatch, {"SI": "SE"})
+    assert ("Singapore - Holiday code SG - REVISAR: CDR quedó en SE, no en SI"
+            in texts)
+    assert ",SG," not in csv_text
+    assert ",PL," in csv_text and ",SK," in csv_text
+    assert "SG: CDR quedó en SE, no en SI" in capsys.readouterr().out
+
+
+def test_unreadable_box_keeps_going_with_a_warning(tmp_path, monkeypatch,
+                                                   capsys):
+    _, csv_text = _fake_run(tmp_path, monkeypatch, {"SI": None})
+    assert ",SG," in csv_text
+    assert "capturas de: SG" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reads, result, typed", [
+    (["SI"], "SI", 1),
+    (["SE", "SI"], "SI", 2),
+    (["SE", "SE", "SE"], "SE", 3),
+    ([None], None, 1),
+])
+def test_select_country_retries_slower(monkeypatch, reads, result, typed):
+    speeds = []
+    answers = iter(reads)
+    monkeypatch.setattr(cdr, "_type_in_box",
+                        lambda config, xy, text, slowness=1:
+                        speeds.append(slowness))
+    monkeypatch.setattr(cdr, "read_country_box", lambda config: next(answers))
+    assert cdr.select_country({"country_box": [1, 1]}, "SI") == result
+    assert speeds == list(range(1, typed + 1))
+
+
+@pytest.mark.parametrize("copied, code", [
+    (" si\r\n", "SI"), ("", None), ("Jan 1 New Year", None),
+])
+def test_read_country_box(monkeypatch, copied, code):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setitem(sys.modules, "pyautogui", MagicMock())
+    monkeypatch.setitem(sys.modules, "pyperclip", MagicMock())
+    monkeypatch.setattr(cdr, "_wait_clipboard", lambda clip, timeout: copied)
+    assert cdr.read_country_box({"country_box": [1, 1]}) == code
